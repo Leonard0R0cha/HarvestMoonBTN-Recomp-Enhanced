@@ -728,6 +728,8 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800FB8AC] = 'if (ja_advance()) R[6] = 256;'      
 # the call's delay slot
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'animal_marks(c);' for a in (
     0x800D2EEC, 0x800DE840, 0x800E0418, 0x800E1F38, 0x80108C94, 0x8010B188)})
+# talking to the horse sets no flag of the game's: after its line is shown (8010BBA8, all 3 paths)
+MODULE_SITE_HOOKS['GF_FARM'][0x8010BC18] = 'horse_talked(c);'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})

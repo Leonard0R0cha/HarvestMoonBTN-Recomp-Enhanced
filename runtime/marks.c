@@ -7,8 +7,9 @@
  * +178 nonzero when it is sick or with young: no milk, no wool; +180 the wool, ready from 7), the
  * chickens 10 of 180 at 800742EC (265 a grown hen; the hen house is area kind 4, its feed boxes the
  * 10 bytes at 8007130E, nonzero when filled), the dog at 800759E4 and the horse at 80075AD4. The
- * game's own flags at +52: 0x2 talked to today (800DFA38, 800E1610, the horse 80109B64, the dog
- * 8010BA38), 0x4 brushed (800DF6F0, 800E129C, 80109EB0), 0x8 milked / sheared (800DF8B8, 800EDB24),
+ * game's own flags at +52: 0x2 talked to today (800DFA38, 800E1610, the dog 80109B64 / 8010BA38;
+ * talking to the horse, 8010BBA8, only shows its line 600 / 601 and sets nothing, so that day is
+ * kept here, horse_talked), 0x4 brushed (800DF6F0, 800E129C, 80109EB0), 0x8 milked / sheared (800DF8B8, 800EDB24),
  * 0x1 a hen fed (800E2180), 0x400 not shown; all cleared by the night.
  *
  * Each animal's draw routine ends with its sprite (800CFE40 / 800D0198, a0 = s0 the record); the
@@ -228,6 +229,19 @@ static int coop_hungry(void) {
     return fed < hens;
 }
 
+/* talking to the horse (8010BBA8, after its line is shown) sets no flag: the day is kept here */
+#define DATE 0x80070CF0u            /* year, season, day - 1 (halfwords) */
+static uint32_t horse_day = 0xFFFFFFFFu;
+
+static uint32_t today(void) {
+    return (uint32_t)MEM_R16(DATE) << 16 | (uint32_t)MEM_R16(DATE + 2) << 8 | MEM_R16(DATE + 4);
+}
+
+void horse_talked(CPU *c) {
+    (void)c;
+    horse_day = today();
+}
+
 /* the cares still left today (bits by the enum), *tall for the taller animals */
 static unsigned cares_left(uint32_t rec, int *tall) {
     uint32_t f = MEM_R32(rec + 52);
@@ -237,6 +251,7 @@ static unsigned cares_left(uint32_t rec, int *tall) {
     if (rec == HORSE) {
         *tall = 1;
         need = 1u << TALK | 1u << BRUSH;
+        if (horse_day == today()) need &= ~(1u << TALK);
     } else if (in_table(rec, CHICKENS, CHICKEN_SIZE, CHICKEN_COUNT)) {
         if (MEM_R16(rec) != HEN || f & 1) return 0;
         int area = (int16_t)MEM_R16(rec + 48);
