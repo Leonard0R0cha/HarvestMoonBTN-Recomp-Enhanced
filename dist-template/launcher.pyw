@@ -141,9 +141,9 @@ _PAD_GROUPS = [('dpad', ['up', 'down', 'left', 'right']), ('face', ['cross', 'ci
                ('shoulders', ['l1', 'r1', 'l2', 'r2']), ('menu', ['start', 'select', 'fastforward'])]
 OPTION_GROUPS = {
     'video': [('g_render', False, ['renderer', 'upscale', 'drawthreads', 'widescreen']),
-              ('g_quality', False, ['pgxp', 'perspective', 'interp', 'vsync']),
+              ('g_quality', False, ['pgxp', 'perspective', 'ssaa', 'interp', 'vsync']),
               ('g_window', False, ['fullscreen', 'scale', 'scaling', 'crt', 'aspect43']),
-              ('g_textures', False, ['texturepack', 'portraits', 'dumptextures'])],
+              ('g_textures', False, ['texturepack', 'portraits', 'smoothsprites', 'dumptextures'])],
     'game': [('g_files', True, ['disc', 'savedir']),
              ('g_speed', False, ['quickui', 'fastload', 'fastcd', 'overclock']),
              ('g_text', False, ['textspeed', 'skipscenes', 'fastforward']),
