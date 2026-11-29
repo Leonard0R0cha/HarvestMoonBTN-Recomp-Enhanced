@@ -19,6 +19,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
 | `portraits = 1` | Dialogue portraits drawn with redrawn images from `textures/portraits/`, on and off apart from `texturepack` | upscale 2+ |
 | `hdimages = 0` | Pack images at the picture's resolution, not the window's (see "HD images" below) | |
+| `smoothsprites = 0` | Pack images drawn with their pixels as they are (nearest), not filtered (see "Smooth edges" below) | |
 | `dumptextures = 1` | 2D sprites' textures written to `textures/dump/`, to draw a pack from | upscale 2+ |
 
 The launcher (`launcher.pyw` in the build folder, needs Python) edits all of these.
@@ -483,6 +484,30 @@ downloads the pack named by `portraits.json` (at the repository's root, read fro
 SHA-256 and puts the images there, with `pack.txt` for the version. Offline, or with a bad file, it
 uses the pack written in `launcher.pyw` (`PORTRAITS`).
 
+**Smooth edges.** On the console a texel is drawn or not (colour 0 is see-through), so a pack image
+used to be cut the same way: alpha below 128 left out, the rest drawn opaque, each image pixel picked
+by the nearest one. An artist's soft edge came out as steps, an image at the game's own size drawn 4×
+showed each pixel as a block, and a big image (a 1142×928 weed drawn about 100 pixels wide) lost most
+of its pixels, so its outline sparkled as it moved.
+
+- **Semi-transparent pixels are blended** (always): the loader keeps each pixel's alpha (TexImage `a`,
+  `pc`), and the upscaled copy mixes what the sprite writes there (its blend, the mask, the depth test
+  as usual) with what was there by that alpha (`plot_alpha`). An image without such pixels is drawn as
+  before.
+- **`smoothsprites = 1`** (the default; `--no-smoothsprites` for pixel art): images are filtered where
+  they are drawn scaled. The CPU renderer samples bilinear, weighted by alpha so see-through pixels
+  don't darken the edge (`rep_sample`), from the mip level of the size drawn (`make_mips`: halvings,
+  colours weighted by alpha), so a cut-out edge too comes out soft. Vulkan's copy of the image is
+  averaged over each pixel's area when the image is bigger, premultiplied, and drawn with its own mip
+  levels.
+- **Vulkan** blends these images only with the depth test on (`depthtest = 1`, the default), where
+  primitives are drawn in the game's order (`Renderer::set_ordered`): a replaced sprite marked smooth
+  (`HdTexture::smooth`, the shader's `0x1000`) is drawn premultiplied over what is there
+  (`ONE, ONE_MINUS_SRC_ALPHA`); the framebuffer's alpha (the mask bit) stays as it was. Without the
+  depth test, or on a semi-transparent primitive, it is cut at half alpha as before. The shaders are
+  rebuilt with `runtime/vk/build_shaders.py` (glslang 16.6.0 reproduces the committed ones).
+- The game's state doesn't change: only the upscaled copy is drawn differently.
+
 **HD images** (`hdimages = 1`, the default). A replaced rectangle whose image has more pixels
 than the picture gives it (the 320×320 portraits below upscale 4, the title logo) is shown again
 over the picture at the window's own resolution, so it is as sharp at upscale 2 as at 4. The GPU
@@ -545,11 +570,12 @@ frame on the farm and 14 ms on the title screen.
   rucksack's selection box) aren't replaced.
 - Flipped rectangles (`GP0(E1h)` bits 12/13) read from another box and are drawn as usual, and so is
   anything drawn with a texture window (`GP0(E2h)`).
-- Upscaled picture only (upscale 2+), nearest sampling; widescreen squeezes a 4× image onto 3 pixels per
-  texel, so columns of it are dropped.
+- Upscaled picture only (upscale 2+). With `smoothsprites = 0`, nearest sampling: widescreen squeezes a
+  4× image onto 3 pixels per texel, so columns of it are dropped (see "Smooth edges" below).
 - Replacement colours are 15-bit, like the VRAM; opaque black is drawn as the darkest grey (0 would be
-  transparent). Where an image is opaque over a transparent texel (a smoother edge), that pixel is
-  never blended.
+  transparent).
+- Only the 2D sprites: a small 3D model (the mailbox, the fences) keeps the stepped edges of any 3D
+  polygon; there is no anti-aliasing for 3D.
 - The same picture with another palette is another key (a recoloured sprite needs its own image).
 - All images are read at start and kept in memory.
 

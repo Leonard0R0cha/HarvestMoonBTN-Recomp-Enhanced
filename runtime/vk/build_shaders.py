@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Rebuild the shaders this port adds or changes (ppsx/glsl/prebuilt/textured.tag*.inc, seams.comp.inc;
-the textured ones: vUV is highp), with glslang (deps/glslang-*/bin/glslang.exe, from github.com/KhronosGroup/glslang releases).
+the textured ones: vUV is highp), with glslang (deps/glslang-*/bin/glslang.exe, or glslang on Linux, from
+github.com/KhronosGroup/glslang releases).
 Only needed after changing ppsx/glsl; the build uses the .inc files.
 
 usage: python runtime/vk/build_shaders.py"""
@@ -41,7 +42,8 @@ SHADERS = {
 
 
 def main():
-    tools = sorted(glob.glob(os.path.join(ROOT, 'deps', 'glslang-*', 'bin', 'glslang.exe')))
+    tools = sorted(glob.glob(os.path.join(ROOT, 'deps', 'glslang-*', 'bin', 'glslang.exe')) +
+                   glob.glob(os.path.join(ROOT, 'deps', 'glslang-*', 'bin', 'glslang')))
     if not tools:
         sys.exit('glslang not found in deps/glslang-*/bin')
     for out, (src, defines) in SHADERS.items():

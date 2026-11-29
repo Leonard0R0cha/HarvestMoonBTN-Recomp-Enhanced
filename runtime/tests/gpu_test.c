@@ -1592,6 +1592,7 @@ static void test_texpack(void)
     remove(path);
     gpu_set_upscale(4);
     g_sprite_tags = 1;
+    g_smooth_sprites = 0;                                /* nearest: each image pixel a block (smooth: below) */
 
     texpack_dump_to("texpack_test");                     /* drawing the quad dumps its texture */
     player_quad(t1, 0);
@@ -1642,6 +1643,50 @@ static void test_texpack(void)
             for (i = 0; i < 32; i++)
                 bad += out[(400 + j) * w + 400 + i] != argb15(rep[(j / 2) * 16 + i / 2]);
         CHECK(bad == 0, "texpack: rectangle: %ld upscaled pixels not the replacement's", bad);
+    }
+    {                                                    /* smooth edges: a partly see-through pixel blends */
+        TexImage *m = (TexImage *)texpack_find(k2);
+        uint8_t al[256];
+        uint16_t pc[256];
+        uint32_t c[3];
+        int at = 17;                                     /* image pixel (1, 1): target 402..403 */
+        for (i = 0; i < 256; i++) {
+            al[i] = rep[i] ? 255 : 0;
+            pc[i] = rep[i];
+        }
+        pc[at] = rgb15(31, 0, 0);
+        m->a = al;
+        m->pc = pc;
+        for (i = 0; i < 3; i++) {                        /* wholly see-through, opaque, half */
+            al[at] = i == 0 ? 0 : i == 1 ? 255 : 128;
+            rect_scene(t2);
+            gpu_render_display(out, &w, &h);
+            c[i] = out[402 * w + 402];
+        }
+        CHECK(c[1] == argb15(pc[at]), "texpack: smooth edges: an opaque pixel drawn as it is");
+        for (i = 0, j = 0; i < 3; i++) {                 /* each channel half way (5 bits, rounded) */
+            int lo = (int)((c[0] >> (8 * i + 3)) & 31u), hi = (int)((c[1] >> (8 * i + 3)) & 31u);
+            int got = (int)((c[2] >> (8 * i + 3)) & 31u), want = (hi * 128 + lo * 127 + 127) / 255;
+            j += got != want;
+        }
+        CHECK(c[0] != c[1] && j == 0, "texpack: smooth edges: alpha 128 mixes the pixel with what is behind it");
+        m->a = NULL;
+        m->pc = NULL;
+    }
+    {                                                    /* smoothsprites: filtered, the cut-out edge too */
+        uint32_t nearest, smooth, inside;
+        rect_scene(t2);
+        gpu_render_display(out, &w, &h);
+        nearest = out[400 * w + 401];                    /* image pixel 0 (see-through): what is behind */
+        g_smooth_sprites = 1;
+        rect_scene(t2);
+        gpu_render_display(out, &w, &h);
+        smooth = out[400 * w + 401];                     /* a quarter of the way to pixel 1: partly covered */
+        inside = out[410 * w + 410];
+        CHECK(smooth != nearest && smooth != argb15(rep[1]) && smooth != argb15(rep[16]) && smooth != argb15(rep[17]),
+              "texpack: smoothsprites: the edge next to a see-through pixel is blended");
+        CHECK(((inside >> 3) & 31u) == 25u, "texpack: smoothsprites: inside, the colours mixed (blue stays 25)");
+        g_smooth_sprites = 0;
     }
     t1[63] = 0;                                          /* a texture without replacement: drawn as usual */
     player_quad(t1, 0);

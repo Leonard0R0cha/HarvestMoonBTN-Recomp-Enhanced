@@ -314,6 +314,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `interp` | `1` | `1` = 60 fps camera: the camera and the 3D scenery move every VBlank while the game runs at 30 (needs `pgxp`; 3 extra CPU threads, shows 30 pictures a second where the PC can't keep up) |
 |  | `texturepack` | `0` | `1` = draw 2D sprites (people, animals, field objects, text, HUD) with the replacement images in `textures/` next to the game ([texture packs](docs/GRAPHICS.md#texture-packs); needs `upscale` 2+) |
 |  | `portraits` | `0` | `1` = draw the dialogue portraits with the redrawn images in `textures/portraits/` (same format as a texture pack, switched on and off on its own; needs `upscale` 2+; the launcher downloads them the first time) |
+|  | `smoothsprites` | `1` | `1` = texture pack images are smoothed where they are drawn scaled, their edges too (`0`: their pixels as they are, for pixel art); semi-transparent edges in an image are blended either way |
 |  | `dumptextures` | `0` | `1` = write each 2D sprite texture the game shows to `textures/dump/`, to draw a texture pack from (needs `upscale` 2+) |
 |  | `p2view_upscale` | `auto` | resolution of farmer 2's window in local co-op; `1` is the lightest |
 | `[behaviour]` | `fastforward` | `1` | allow holding Tab (or L3) to fast-forward |
