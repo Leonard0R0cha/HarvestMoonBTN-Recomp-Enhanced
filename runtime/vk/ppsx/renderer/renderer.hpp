@@ -5000,7 +5000,8 @@ public:
 		render_state.dither_native_resolution = enable;
 	}
 
-	Vulkan::ImageHandle scanout_vram_to_texture(bool scaled = true);
+	// HMBTN: area: only that box of VRAM (the picture's display area), into an image its size
+	Vulkan::ImageHandle scanout_vram_to_texture(bool scaled = true, const Rect *area = nullptr);
 	Vulkan::ImageHandle scanout_to_texture();
 
 	inline void set_texture_mode(TextureMode mode)

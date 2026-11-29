@@ -745,7 +745,7 @@ void platform_crt(int mode) {
     static int tried;
     if (mode && !vkp && !tried && !g_cfg.renderer_vk) {
         tried = 1;
-        if (vkr_init(0)) platform_vulkan();
+        if (vkr_init(0, 0)) platform_vulkan();
     }
     if (vkp) {
         static int logged;

@@ -264,6 +264,7 @@ typedef struct {
     float crt_param[2][16];     /* their settings (crt_params.h: [crt] hyllian_..., lottes_...) */
     int  crt_smooth;            /* they see the upscaled picture averaged to the console's size: smooth 3D edges */
     int  renderer_vk;           /* experiment: parallel-psx (Vulkan) draws the picture (renderer = vulkan) */
+    int  ssaa;                  /* Vulkan: draws at twice the upscale and averages 2 x 2 pixels (smooth 3D edges) */
     int  texturepack;           /* replacement images from textures/ (needs upscale >= 2) */
     int  artfix;                /* mend palettes the game ships broken (gpu.c art_fixes) */
     int  portraits;             /* redrawn dialogue portraits from textures/portraits/ (needs upscale >= 2) */
