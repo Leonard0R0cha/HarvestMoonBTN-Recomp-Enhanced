@@ -83,6 +83,7 @@ OPTIONS = [
     ('video', 'video', 'vsync', 'bool:1'),
     ('video', 'video', 'texturepack', 'bool'),
     ('video', 'video', 'portraits', 'bool'),
+    ('video', 'video', 'smoothsprites', 'bool:1'),
     ('video', 'video', 'dumptextures', 'bool'),
     ('video', 'video', 'drawthreads', 'choice:auto|0|1|2|3|4'),
     ('video', 'video', 'scale', 'spin8'),
@@ -227,6 +228,7 @@ REQUIRES = {
     'drawthreads': (_up2, 'need_up2'),
     'texturepack': (_up2, 'need_up2'),
     'portraits': (_up2, 'need_up2'),
+    'smoothsprites': (_up2, 'need_up2'),
     'dumptextures': (_up2, 'need_up2'),
 }
 
@@ -252,6 +254,8 @@ TEXT = {
                         'the textures folder (not the 3D world). See docs/GRAPHICS.md.'),
         'portraits': ('Redrawn portraits', "Characters' faces in conversations drawn anew in high resolution "
                       '(the images in textures/portraits). Off: the original portraits.'),
+        'smoothsprites': ('Smooth pack images', 'Texture pack images drawn smooth where they are scaled, edges '
+                          'too. Off: their pixels as they are (pixel art).'),
         'dumptextures': ('Dump textures', 'Writes each sprite texture the game shows to textures/dump, '
                          'to draw a texture pack from.'),
         'drawthreads': ('Drawing threads', 'Processor threads that draw the 3D together, each a share of the '
@@ -356,6 +360,8 @@ TEXT = {
                         'imagens da pasta textures (não o mundo 3D). Veja docs/GRAPHICS.md.'),
         'portraits': ('Retratos redesenhados', 'Rostos dos personagens nas conversas redesenhados em alta '
                       'resolução (as imagens de textures/portraits). Desligado: os retratos originais.'),
+        'smoothsprites': ('Suavizar imagens do pacote', 'As imagens do pacote de texturas desenhadas suaves quando '
+                          'são ampliadas, bordas também. Desligado: os pixels como são (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Grava cada textura de sprite que o jogo mostra em textures/dump, '
                          'para criar um pacote de texturas.'),
         'drawthreads': ('Threads de desenho', 'Threads do processador que desenham o 3D juntas, cada uma uma '
@@ -460,6 +466,8 @@ TEXT = {
                         'imágenes de la carpeta textures (no el mundo 3D). Ver docs/GRAPHICS.md.'),
         'portraits': ('Retratos redibujados', 'Las caras de los personajes en las conversaciones redibujadas en '
                       'alta resolución (las imágenes de textures/portraits). Desactivado: los retratos originales.'),
+        'smoothsprites': ('Suavizar imágenes del paquete', 'Las imágenes del paquete de texturas dibujadas suaves '
+                          'al escalarlas, bordes incluidos. Desactivado: los píxeles tal cual (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Guarda cada textura de sprite que el juego muestra en textures/dump, '
                          'para crear un paquete de texturas.'),
         'drawthreads': ('Hilos de dibujo', 'Hilos del procesador que dibujan el 3D juntos, cada uno una parte de '

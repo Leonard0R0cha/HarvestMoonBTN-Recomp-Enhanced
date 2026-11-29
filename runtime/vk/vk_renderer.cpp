@@ -279,17 +279,54 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 	if (!img)
 	{
 		std::vector<uint32_t> px(size_t(W) * H);
-		for (unsigned y = 0; y < H; y++)
+		/* smooth: an image bigger than this copy is averaged over each pixel's area (premultiplied), not
+		 * picked by its nearest pixel, so the copy keeps the image's detail and its edges stay soft */
+		const float fx = r->su / scale, fy = r->sv / scale;
+		const bool area = r->smooth && (fx > 1.0f || fy > 1.0f);
+		for (unsigned y = 0; y < H && area; y++)
+		{
+			float sy0 = (v_lo + float(y) / scale - r->v0) * r->sv;
+			int y0 = std::min(std::max(int(sy0), 0), r->h - 1), y1 = std::min(std::max(int(sy0 + fy), y0 + 1), r->h);
+			for (unsigned x = 0; x < W; x++)
+			{
+				float sx0 = (ua + float(x) / scale - r->u0) * r->su;
+				int x0 = std::min(std::max(int(sx0), 0), r->w - 1), x1 = std::min(std::max(int(sx0 + fx), x0 + 1), r->w);
+				uint32_t n = 0, sa = 0, sr = 0, sg = 0, sb = 0;
+				for (int iy = y0; iy < y1; iy++)
+					for (int ix = x0; ix < x1; ix++, n++)
+					{
+						uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix];
+						uint32_t al = r->a ? r->a[iy * r->w + ix] : t ? 255u : 0u;
+						uint32_t cr = t & 31u, cg = (t >> 5) & 31u, cb = (t >> 10) & 31u;
+						sa += al;
+						sr += al * (cr << 3 | cr >> 2), sg += al * (cg << 3 | cg >> 2), sb += al * (cb << 3 | cb >> 2);
+					}
+				uint32_t al = (sa + n / 2) / n, c = 0;
+				if (al)     /* premultiplied: each colour the sum of colour x alpha over the pixels, / 255n */
+				{
+					uint32_t d = 255u * n;
+					c = al << 24 | ((sb + d / 2) / d) << 16 | ((sg + d / 2) / d) << 8 | ((sr + d / 2) / d);
+					if (!(c & 0xFFFFFFu))
+						c |= 1;
+				}
+				px[size_t(y) * W + x] = c;
+			}
+		}
+		for (unsigned y = 0; y < H && !area; y++)
 		{
 			int iy = std::min(std::max(int((v_lo + (y + 0.5f) / scale - r->v0) * r->sv), 0), r->h - 1);
 			for (unsigned x = 0; x < W; x++)
 			{
 				int ix = std::min(std::max(int((ua + (x + 0.5f) / scale - r->u0) * r->su), 0), r->w - 1);
-				uint32_t t = r->px[iy * r->w + ix], c = 0;   /* 0: transparent */
-				if (t)
+				uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix], c = 0;   /* 0: transparent */
+				uint32_t al = r->a ? r->a[iy * r->w + ix] : 255u;
+				if (t && al)
 				{
 					uint32_t cr = t & 31u, cg = (t >> 5) & 31u, cb = (t >> 10) & 31u;
-					c = 0xFF000000u | (cb << 3 | cb >> 2) << 16 | (cg << 3 | cg >> 2) << 8 | (cr << 3 | cr >> 2);
+					cr = cr << 3 | cr >> 2, cg = cg << 3 | cg >> 2, cb = cb << 3 | cb >> 2;
+					if (al < 255)   /* smooth edges: premultiplied, so filtering mixes with transparent */
+						cr = (cr * al + 127) / 255, cg = (cg * al + 127) / 255, cb = (cb * al + 127) / 255;
+					c = al << 24 | cb << 16 | cg << 8 | cr;
 					if (!(c & 0xFFFFFFu))
 						c |= 1;     /* opaque black is the HD path's "use the texels" mark */
 				}
@@ -302,7 +339,7 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 		img = device->create_image(ImageCreateInfo::immutable_2d_image(W, H, VK_FORMAT_R8G8B8A8_UNORM, true), &init);
 	}
 	renderer->set_texture_override({ { int(st.tp_x + (ua >> shift)), int(st.tp_y + v_lo), int(nu >> shift), int(nv) },
-	                                 { 0, 0, int(W), int(H) }, img });
+	                                 { 0, 0, int(W), int(H) }, img, r->smooth != 0 });
 }
 
 /* The map screen in widescreen (gpu.c edge_wide): a quad at the drawing area's left or right edge
