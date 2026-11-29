@@ -111,6 +111,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'staminabar', 'bool'),
     ('mods', 'behaviour', 'bulkfood', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
+    ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
     ('mods', 'behaviour', 'sturdygreenhouse', 'bool'),
     ('mods', 'behaviour', 'biggreenhouse', 'bool'),
     ('mods', 'behaviour', 'buildorder', 'bool'),
@@ -131,6 +132,14 @@ OPTIONS = [
      ('cheats', 'cheats', 'cheat_clock', 'bool'), ('cheats', 'cheats', 'cheat_bag', 'bool'),
      ('cheats', 'cheats', 'cheat_items', 'bool'), ('cheats', 'cheats', 'cheat_tools', 'bool')]
 COOP_PORT = '7845'
+# the game's default of a choice whose list is in order and does not start with it
+CHOICE_DEFAULT = {'spritespeed': '3'}
+
+
+def default_of(key, kind):
+    """the value the game uses when the ini does not set the option"""
+    return CHOICE_DEFAULT.get(key) or kind.split(':')[1].split('|')[0]
+
 
 # Before/after pictures of an option (launcher-assets/options/<key>_off.png and _on.png): a little one beside
 # the option, and both side by side when it is clicked. The captions: an option's own values, or None for
@@ -228,6 +237,7 @@ REQUIRES = {
     'texturepack': (_up2, 'need_up2'),
     'portraits': (_up2, 'need_up2'),
     'dumptextures': (_up2, 'need_up2'),
+    'spritespeed': (lambda v: v('spritehire') == '1', 'need_spritehire'),
 }
 
 # option -> (title, explanation)
@@ -293,7 +303,8 @@ TEXT = {
                      'hands, the rest go to the rucksack and then to the fridge.'),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
-                       'job or renew the contract of all of them (left or right picks 1 week or 30 days). Sprites also work in spring, 3 times as fast, with their skills at the highest.'),
+                       'job or renew the contract of all of them (left or right picks 1 week or 30 days). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
+        'spritespeed': ("Sprites' work speed", "How many times as fast the hired sprites walk and work: 1 = the game's own pace, 3 = the usual of this option, up to 6."),
         'sturdygreenhouse': ('Storm-proof greenhouse', 'Typhoons and blizzards no longer break the greenhouse. With the building order on, Gotz builds it: 10000G and 700 lumber.'),
         'biggreenhouse': ('Bigger greenhouse', 'The greenhouse is 12 rows deeper: 7 x 19 fields instead of 7 x 7. With the building order on, Gotz builds it after the storm-proof one: 30000G and 500 lumber.'),
         'buildorder': ('Pick the building order', 'Gotz asks which extension to build next (hen house, kitchen, barn, bigger house, greenhouse) instead of the fixed order; each keeps its own price and lumber.'),
@@ -396,7 +407,8 @@ TEXT = {
                      'fica na mão, o resto vai para a mochila e depois para a geladeira.'),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
-                       'trocar o trabalho dele ou renovar o contrato de todos (esquerda ou direita escolhe 1 semana ou 30 dias). Eles também trabalham na primavera, 3 vezes mais rápido e com as habilidades no máximo.'),
+                       'trocar o trabalho dele ou renovar o contrato de todos (esquerda ou direita escolhe 1 semana ou 30 dias). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
+        'spritespeed': ('Velocidade dos duendes', 'Quantas vezes mais rápido os duendes contratados andam e trabalham: 1 = o ritmo do jogo, 3 = o normal desta opção, até 6.'),
         'sturdygreenhouse': ('Estufa resistente', 'Tufões e nevascas não quebram mais a estufa. Com a ordem das ampliações ligada, o Gotz constrói: 10000G e 700 de madeira.'),
         'biggreenhouse': ('Estufa maior', 'A estufa fica 12 fileiras mais funda: 7 x 19 canteiros em vez de 7 x 7. Com a ordem das ampliações ligada, o Gotz amplia depois da resistente: 30000G e 500 de madeira.'),
         'buildorder': ('Escolher a ordem das ampliações', 'O Gotz pergunta qual ampliação construir (galinheiro, cozinha, estábulo, casa maior, estufa) em vez da ordem fixa; cada uma com seu preço e sua madeira.'),
@@ -502,7 +514,8 @@ TEXT = {
                      'queda en tus manos, el resto va a la mochila y luego a la nevera.'),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
-                       'para cambiar su trabajo o renovar el contrato de todos (izquierda o derecha elige 1 semana o 30 días). También trabajan en primavera, 3 veces más rápido y con las habilidades al máximo.'),
+                       'para cambiar su trabajo o renovar el contrato de todos (izquierda o derecha elige 1 semana o 30 días). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
+        'spritespeed': ('Velocidad de los duendes', 'Cuántas veces más rápido caminan y trabajan los duendes contratados: 1 = el ritmo del juego, 3 = lo normal de esta opción, hasta 6.'),
         'sturdygreenhouse': ('Invernadero resistente', 'Los tifones y las ventiscas ya no rompen el invernadero. Con el orden de ampliaciones activo, Gotz lo construye: 10000G y 700 de madera.'),
         'biggreenhouse': ('Invernadero más grande', 'El invernadero tiene 12 filas más de fondo: 7 x 19 parcelas en vez de 7 x 7. Con el orden de ampliaciones activo, Gotz lo amplía después del resistente: 30000G y 500 de madera.'),
         'buildorder': ('Elegir el orden de las ampliaciones', 'Gotz pregunta qué ampliación construir (gallinero, cocina, establo, casa más grande, invernadero) en vez del orden fijo; cada una con su precio y su madera.'),
@@ -597,7 +610,7 @@ UI = {
         '(e.g. a,dpdown). Empty: the default.',
         'key_set': 'Set', 'key_add': 'Add', 'key_wait': 'Press a key... (Esc: cancel)',
         'key_bad': 'That key cannot be used',
-        'need_up2': 'Needs resolution 2 or more', 'need_pgxp': 'Needs Precise 3D (PGXP)',
+        'need_up2': 'Needs resolution 2 or more', 'need_pgxp': 'Needs Precise 3D (PGXP)', 'need_spritehire': 'Needs the sprites hired through the Chef',
         'pic_tip': 'Click to see it in the game', 'pic_close': 'Close',
         'on': 'On', 'off': 'Off', 'browse': 'Browse...', 'default': 'default: %s',
         'close': 'Close', 'save': 'Save', 'play': 'Save and play',
@@ -717,7 +730,7 @@ UI = {
         '(ex.: a,dpdown). Vazio: o padrão.',
         'key_set': 'Definir', 'key_add': 'Adicionar', 'key_wait': 'Aperte uma tecla... (Esc: cancela)',
         'key_bad': 'Essa tecla não pode ser usada',
-        'need_up2': 'Precisa de resolução 2 ou mais', 'need_pgxp': 'Precisa do 3D preciso (PGXP)',
+        'need_up2': 'Precisa de resolução 2 ou mais', 'need_pgxp': 'Precisa do 3D preciso (PGXP)', 'need_spritehire': 'Precisa de contratar os duendes pelo Chef',
         'pic_tip': 'Clique para ver no jogo', 'pic_close': 'Fechar',
         'on': 'Ligado', 'off': 'Desligado', 'browse': 'Procurar...', 'default': 'padrão: %s',
         'close': 'Fechar', 'save': 'Salvar', 'play': 'Salvar e jogar',
@@ -838,7 +851,7 @@ UI = {
         '(p. ej. a,dpdown). Vacío: el predeterminado.',
         'key_set': 'Asignar', 'key_add': 'Añadir', 'key_wait': 'Pulsa una tecla... (Esc: cancelar)',
         'key_bad': 'Esa tecla no se puede usar',
-        'need_up2': 'Necesita resolución 2 o más', 'need_pgxp': 'Necesita el 3D preciso (PGXP)',
+        'need_up2': 'Necesita resolución 2 o más', 'need_pgxp': 'Necesita el 3D preciso (PGXP)', 'need_spritehire': 'Necesita contratar a los duendes con el Chef',
         'pic_tip': 'Haz clic para verlo en el juego', 'pic_close': 'Cerrar',
         'on': 'Activado', 'off': 'Desactivado', 'browse': 'Buscar...', 'default': 'predeterminado: %s',
         'close': 'Cerrar', 'save': 'Guardar', 'play': 'Guardar y jugar',
@@ -1487,7 +1500,7 @@ def main():
         # a path from a commented example ("#disc = C:\Games\...") is not a real setting
         start = loaded.get(key, '') if (key in active or kind not in ('file', 'dir')) else ''
         if kind.startswith(('choice:', 'bool:')) and not start:
-            start = kind.split(':')[1].split('|')[0]     # the game's default
+            start = default_of(key, kind)               # the game's default
         vars_[key] = tk.StringVar(value=start)
     for key in RES_KEYS:
         vars_[key].set(res_label(vars_[key].get().strip(), vars_['widescreen'].get().strip()))
@@ -2167,7 +2180,7 @@ def main():
                 vars_[key].set(v)
             was = loaded.get(key, '') if (key in active or kind not in ('file', 'dir')) else ''
             if not was and kind.startswith(('choice:', 'bool:')):
-                was = kind.split(':')[1].split('|')[0]      # the game's default: nothing to write
+                was = default_of(key, kind)                 # the game's default: nothing to write
             if v != was:
                 text = set_ini(text, section, key, v)
         with open(INI, 'w', encoding='utf-8') as f:
