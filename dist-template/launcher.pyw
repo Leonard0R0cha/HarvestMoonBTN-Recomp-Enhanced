@@ -132,6 +132,61 @@ OPTIONS = [
      ('cheats', 'cheats', 'cheat_items', 'bool'), ('cheats', 'cheats', 'cheat_tools', 'bool')]
 COOP_PORT = '7845'
 
+# The options of a page in titled boxes: (group, wide, keys). Two columns of boxes when the page is wide enough
+# (a wide box, or one left alone at the end, takes the whole row), one column when it is narrow. A key of the
+# page left out of every group goes to a last box of its own.
+_PAD_GROUPS = [('dpad', ['up', 'down', 'left', 'right']), ('face', ['cross', 'circle', 'square', 'triangle']),
+               ('shoulders', ['l1', 'r1', 'l2', 'r2']), ('menu', ['start', 'select', 'fastforward'])]
+OPTION_GROUPS = {
+    'video': [('g_render', False, ['renderer', 'upscale', 'drawthreads', 'widescreen']),
+              ('g_quality', False, ['pgxp', 'perspective', 'interp', 'vsync']),
+              ('g_window', False, ['fullscreen', 'scale', 'scaling', 'crt', 'aspect43']),
+              ('g_textures', False, ['texturepack', 'portraits', 'dumptextures'])],
+    'game': [('g_files', True, ['disc', 'savedir']),
+             ('g_speed', False, ['quickui', 'fastload', 'fastcd', 'overclock']),
+             ('g_text', False, ['textspeed', 'skipscenes', 'fastforward']),
+             ('g_card', False, ['autoslot', 'fastcard']),
+             ('g_extras', False, ['emptybag', 'record'])],
+    'mods': [('g_hud', False, ['staminabar', 'animalmarks', 'mailmark', 'friendpage', 'birthdays']),
+             ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
+             ('g_animals', False, ['bellherd', 'runthrough', 'spritehire']),
+             ('g_daily', False, ['earlycabinet', 'bulkfood', 'doorreach', 'randomnames'])],
+    'keyboard': [('g_' + g, True, ['key_' + b for b in keys]) for g, keys in _PAD_GROUPS],
+    'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
+                  + [('g_pad', False, ['stick_as_dpad', 'rumble'])],
+    'cheats': [('g_money', False, ['cheat_money', 'cheat_bag', 'cheat_items', 'cheat_tools']),
+               ('g_time', False, ['cheat_stamina', 'cheat_clock'])],
+    'coop': [('g_coop', True, ['coop_address', 'coop_port', 'coop_delay', 'coop_p2'])],
+    'p2': [('g_p2', True, ['p2view_upscale', 'split'])],
+}
+GROUP_TITLES = {
+    'en': {'g_render': 'Renderer & resolution', 'g_quality': 'Picture quality', 'g_window': 'Window & screen',
+           'g_textures': 'Textures & portraits', 'g_files': 'Game files', 'g_speed': 'Speed',
+           'g_text': 'Text & cutscenes', 'g_card': 'Memory card', 'g_extras': 'Extras', 'g_hud': 'HUD & info',
+           'g_farm': 'Farm & buildings', 'g_animals': 'Animals & sprites', 'g_daily': 'Daily quality of life',
+           'g_dpad': 'D-pad', 'g_face': 'Action buttons', 'g_shoulders': 'Shoulder buttons',
+           'g_menu': 'Start, Select & fast-forward', 'g_pad': 'Controller', 'g_money': 'Money & items',
+           'g_time': 'Time & stamina', 'g_coop': 'Connection', 'g_p2': 'Second player',
+           'g_other': 'More'},
+    'pt': {'g_render': 'Renderizador e resolução', 'g_quality': 'Qualidade da imagem', 'g_window': 'Janela e tela',
+           'g_textures': 'Texturas e retratos', 'g_files': 'Arquivos do jogo', 'g_speed': 'Velocidade',
+           'g_text': 'Texto e cenas', 'g_card': 'Cartão de memória', 'g_extras': 'Extras',
+           'g_hud': 'Tela e informações', 'g_farm': 'Fazenda e construções', 'g_animals': 'Animais e duendes',
+           'g_daily': 'Facilidades do dia a dia', 'g_dpad': 'Direcionais', 'g_face': 'Botões de ação',
+           'g_shoulders': 'Botões de ombro', 'g_menu': 'Start, Select e acelerar', 'g_pad': 'Controle',
+           'g_money': 'Dinheiro e itens', 'g_time': 'Tempo e energia', 'g_coop': 'Conexão', 'g_p2': 'Segundo jogador',
+           'g_other': 'Mais'},
+    'es': {'g_render': 'Renderizador y resolución', 'g_quality': 'Calidad de imagen', 'g_window': 'Ventana y pantalla',
+           'g_textures': 'Texturas y retratos', 'g_files': 'Archivos del juego', 'g_speed': 'Velocidad',
+           'g_text': 'Texto y escenas', 'g_card': 'Tarjeta de memoria', 'g_extras': 'Extras',
+           'g_hud': 'Pantalla e información', 'g_farm': 'Granja y edificios', 'g_animals': 'Animales y duendes',
+           'g_daily': 'Comodidades del día a día', 'g_dpad': 'Cruceta', 'g_face': 'Botones de acción',
+           'g_shoulders': 'Gatillos', 'g_menu': 'Start, Select y acelerar', 'g_pad': 'Mando',
+           'g_money': 'Dinero y objetos', 'g_time': 'Tiempo y energía', 'g_coop': 'Conexión', 'g_p2': 'Segundo jugador',
+           'g_other': 'Más'},
+}
+
+
 # Before/after pictures of an option (launcher-assets/options/<key>_off.png and _on.png): a little one beside
 # the option, and both side by side when it is clicked. The captions: an option's own values, or None for
 # the language's Off/On. An option without its two pictures shows none.
@@ -1024,6 +1079,11 @@ def selftest():
     assert window_spot('1200x800+3000+100', 940, 700, scr) == '940x700+490+170'    # its monitor is gone
     assert cpu_cores()[0] >= 1 and language() in UI and preset_for(2) == 0 and preset_for(8) == 2
     assert all(set(TEXT[l]) == set(TEXT['en']) and set(UI[l]) == set(UI['en']) for l in UI)
+    assert all(set(GROUP_TITLES[l]) == set(GROUP_TITLES['en']) for l in UI)
+    for page, groups in OPTION_GROUPS.items():      # every group named, each key of the page in one box
+        keys = [k for g, wide, ks in groups for k in ks]
+        assert all(g in GROUP_TITLES['en'] for g, wide, ks in groups) and len(keys) == len(set(keys)), page
+        assert set(keys) == {k for pg, sec, k, kind in OPTIONS if pg == page}, page
     assert mix('#000000', '#ffffff', 0.5) == '#808080'
     assert sdl_key_name('a') == 'A' and sdl_key_name('KP_8') == 'Keypad 8' and sdl_key_name('KP_Up') == 'Keypad 8'
     assert sdl_key_name('Shift_R') == 'Right Shift' and sdl_key_name('F12') == 'F12' and sdl_key_name('exclam') is None
@@ -1459,7 +1519,7 @@ def main():
             root.iconphoto(True, tk.PhotoImage(file=os.path.join(ASSETS, 'icon.png')))
     except Exception:
         pass
-    root.minsize(px(780), px(560))
+    root.minsize(px(780), px(690))      # the whole menu fits
     place_window(root, loaded.get('window', ''), px(940), px(700), loaded.get('window_max') == '1')
     root.configure(bg=BG)
     fam = 'Segoe UI' if os.name == 'nt' else 'TkDefaultFont'
@@ -1591,10 +1651,10 @@ def main():
         b.bind('<Leave>', lambda e: b.configure(bg=WOOD_TOP))
         return f
 
-    def plaque(parent, label, font, bg=BG):
+    def plaque(parent, label, font, bg=BG, pad=80):
         """the site's .box-title: a title on a .game-box"""
         fnt = tkfont.Font(root, font=font)
-        w, h, d = fnt.measure(label) + px(80), fnt.metrics('linespace') + px(20), px(4)
+        w, h, d = fnt.measure(label) + px(pad), fnt.metrics('linespace') + px(20 if pad >= 80 else 12), px(4)
         c = tk.Canvas(parent, width=w, height=h, bg=bg, highlightthickness=0)
         for y in range(h):
             c.create_line(0, y, w, y, fill=mix(WOOD_TOP, WOOD_BOT, y / max(1, h - 1)))
@@ -1609,7 +1669,9 @@ def main():
         f = tk.Frame(parent, bg=CARD)
         c = tk.Canvas(f, width=px(46), height=px(24), bg=CARD, highlightthickness=0, cursor=cursor)
         c.pack(side='left')
-        lab = tk.Label(f, bg=CARD, font=F['s'], fg=TEXT_C, width=11, anchor='w')
+        fnt = tkfont.Font(root, font=F['s'])                    # as wide as its longer word, no more
+        lab = tk.Label(f, bg=CARD, font=F['s'], fg=TEXT_C, anchor='w',
+                       width=-(-max(fnt.measure(T('on')), fnt.measure(T('off'))) // fnt.measure('0')))
         lab.pack(side='left', padx=(6, 0))
         en = [True]
 
@@ -1715,13 +1777,18 @@ def main():
         tk.Label(parent, text=title, font=F['h2'], bg=BG, fg=RED, anchor='w').pack(fill='x', padx=24,
                                                                                   pady=(10, 0))
         if sub:
-            tk.Label(parent, text=sub, font=F['s'], bg=BG, fg=MUTED, anchor='w', justify='left',
-                     wraplength=px(700)).pack(fill='x', padx=24, pady=(0, 8))
+            flow(tk.Label(parent, text=sub, font=F['s'], bg=BG, fg=MUTED, anchor='w', justify='left',
+                     wraplength=px(700))).pack(fill='x', padx=24, pady=(0, 8))
+
+    def flow(lab):
+        """a label whose lines break between words at the width it is given"""
+        lab.bind('<Configure>', lambda e: lab.configure(wraplength=max(px(80), e.width - px(4))), add='+')
+        return lab
 
     def page_head(parent, title, sub):
         plaque(parent, title, F['h1']).pack(pady=(18, 0))
-        tk.Label(parent, text=sub, font=F['n'], bg=BG, fg=BLUE, justify='center',
-                 wraplength=px(640)).pack(fill='x', padx=24, pady=(10, 14))
+        flow(tk.Label(parent, text=sub, font=F['n'], bg=BG, fg=BLUE, justify='center',
+                 wraplength=px(640))).pack(fill='x', padx=24, pady=(10, 14))
 
     catching = {}                               # the note of the row a Set/Add button is waiting for
 
@@ -1799,30 +1866,46 @@ def main():
         row.pack(fill='x')
         row.columnconfigure(0, weight=1)
         txt = tk.Frame(row, bg=CARD)
-        txt.grid(row=0, column=0, sticky='w')
-        tk.Label(txt, text=title, font=F['b'], bg=CARD, fg=BLUE, anchor='w').pack(fill='x')
+        txt.grid(row=0, column=0, sticky='ew')
+        # every text of the row breaks between words at the room it has (wraplength is set in fit)
+        labs = [tk.Label(txt, text=title, font=F['b'], bg=CARD, fg=BLUE, anchor='w', justify='left',
+                         wraplength=px(160))]
+        labs[0].pack(fill='x')
         if desc:
-            d = tk.Label(txt, text=desc, font=F['s'], bg=CARD, fg=MUTED, anchor='w', justify='left',
-                         wraplength=px(430))
-            d.pack(fill='x')
-            # lines break where the control beside it begins
-            row.bind('<Configure>', lambda e, d=d: d.configure(
-                wraplength=max(px(200), e.width - ctl.winfo_reqwidth() - px(28))))
-        note = tk.Label(txt, text='', font=F['s'], bg=CARD, fg=WARN, anchor='w')
+            labs.append(tk.Label(txt, text=desc, font=F['s'], bg=CARD, fg=MUTED, anchor='w', justify='left',
+                                 wraplength=px(160)))
+            labs[-1].pack(fill='x')
+        note = tk.Label(txt, text='', font=F['s'], bg=CARD, fg=WARN, anchor='w', justify='left',
+                        wraplength=px(160))
         note.pack(fill='x')
+        labs.append(note)
         ctl = tk.Frame(row, bg=CARD)
-        ctl.grid(row=0, column=1, sticky='e', padx=(16, 0))
+        ctl.grid(row=0, column=1, sticky='e', padx=(px(12), 0))
         shots = option_pictures(key)
-        if shots:                                          # the little picture: click for before and after
-            outer, f = raised(ctl, WOOD, 3)
-            outer.pack(side='left', padx=(0, px(14)))
+        if shots:                       # the little picture under the text: click for before and after
+            hint = tk.Label(txt, text='▸ ' + T('pic_tip'), font=F['s'], bg=CARD, fg=RED, anchor='w',
+                            justify='left', cursor=cursor, wraplength=px(160))
+            hint.pack(fill='x', before=note)
+            hint.bind('<Button-1>', lambda e: show_pictures(key, title, desc))
+            labs.append(hint)
+            outer, f = raised(txt, WOOD, 3)
+            outer.pack(anchor='w', pady=(px(4), 0), before=note)
             th = tk.Label(f, image=shots[2], bg=WOOD, bd=0, cursor=cursor)
             th.pack()
             th.bind('<Button-1>', lambda e: show_pictures(key, title, desc))
-            hint = tk.Label(txt, text='▸ ' + T('pic_tip'), font=F['s'], bg=CARD, fg=RED, anchor='w',
-                            cursor=cursor)
-            hint.pack(fill='x', before=note)
-            hint.bind('<Button-1>', lambda e: show_pictures(key, title, desc))
+        lay = {'below': None}
+
+        def fit(e):
+            """the control beside the text, or under it when the text would be left too narrow"""
+            below = e.width - ctl.winfo_reqwidth() - px(12) < px(140)
+            if below != lay['below']:
+                lay['below'] = below
+                ctl.grid_configure(row=1 if below else 0, column=0 if below else 1, sticky='w' if below else 'e',
+                                   padx=0 if below else (px(12), 0), pady=(px(4), 0) if below else 0)
+            room = e.width if below else e.width - ctl.winfo_reqwidth() - px(12)
+            for l in labs:
+                l.configure(wraplength=max(px(80), room - px(2)))
+        row.bind('<Configure>', fit)
         var = vars_[key]
         if kind.startswith('bool'):
             w, enable = toggle(ctl, var)
@@ -1860,18 +1943,61 @@ def main():
                 button(ctl, T('browse'), browse, small=True).pack(side='left', padx=(6, 0))
         widgets[key] = (enable, note)
 
+    def group_box(parent, title):
+        """a white box with its title on a little wooden plaque over the top edge; returns (box, inner)"""
+        box = tk.Frame(parent, bg=BG)
+        plq = plaque(box, title, F['b'], pad=28)
+        top = int(plq.cget('height')) // 2
+        f = tk.Frame(box, bg=CARD, highlightthickness=1, highlightbackground=LINE_C, padx=px(14),
+                     pady=px(10))
+        f.pack(fill='both', expand=True, pady=(top, 0))
+        tk.Frame(f, bg=CARD, height=top).pack(fill='x')      # the rows start below the plaque
+        plq.place(x=px(14), y=0)
+        tk.Misc.lift(plq)
+        return box, f
+
     def options_page(parent, page):
-        rows = [(key, kind) for pg, sec, key, kind in OPTIONS if pg == page]
-        c = card(parent)
-        for i, (key, kind) in enumerate(rows):
-            if page in ('keyboard', 'controller') and key[:4] in ('key_', 'pad_'):
-                b = key[4:]
-                dflt = loaded.get(key, '') if key not in active else ''
-                option_row(c, key, kind, BUTTON_NAMES[state['lang']][b],
-                           T('default') % dflt if dflt else '', i == 0)
-            else:
-                title, desc = TEXT[state['lang']][key]
-                option_row(c, key, kind, title, desc, i == 0)
+        kinds = {key: kind for pg, sec, key, kind in OPTIONS if pg == page}
+        groups = [(g, wide, [k for k in keys if k in kinds]) for g, wide, keys in OPTION_GROUPS.get(page, [])]
+        rest = [k for k in kinds if not any(k in keys for g, wide, keys in groups)]
+        if rest:
+            groups.append(('g_other', True, rest))
+        grid = tk.Frame(parent, bg=BG)
+        grid.pack(fill='x', padx=px(20), pady=(0, px(4)))
+        boxes = []
+        for g, wide, keys in groups:
+            box, c = group_box(grid, GROUP_TITLES[state['lang']][g])
+            for i, key in enumerate(keys):
+                if page in ('keyboard', 'controller') and key[:4] in ('key_', 'pad_'):
+                    dflt = loaded.get(key, '') if key not in active else ''
+                    option_row(c, key, kinds[key], BUTTON_NAMES[state['lang']][key[4:]],
+                               T('default') % dflt if dflt else '', i == 0)
+                else:
+                    title, desc = TEXT[state['lang']][key]
+                    option_row(c, key, kinds[key], title, desc, i == 0)
+            boxes.append((box, wide))
+        lay = {'cols': 0}
+
+        def arrange(e=None):
+            """two columns of boxes on a wide page, one on a narrow one"""
+            cols = 2 if grid.winfo_width() >= px(600) else 1
+            if cols == lay['cols']:
+                return
+            lay['cols'] = cols
+            for i in range(2):
+                grid.columnconfigure(i, weight=1 if i < cols else 0, uniform='box' if i < cols else '')
+            r = c = 0
+            for i, (box, wide) in enumerate(boxes):
+                alone = c == 0 and (i + 1 == len(boxes) or boxes[i + 1][1])   # nothing would sit beside it
+                span = cols if wide or alone else 1
+                if c + span > cols:
+                    r, c = r + 1, 0
+                box.grid(row=r, column=c, columnspan=span, sticky='nsew', padx=px(4), pady=px(6))
+                c += span
+                if c >= cols:
+                    r, c = r + 1, 0
+        grid.bind('<Configure>', arrange)
+        arrange()
 
     def start_page(parent):
         page_head(parent, T('welcome'), T('welcome_sub'))
@@ -1962,12 +2088,12 @@ def main():
             button(f, T(name + '_btn'), cmd, accent=True, small=True).pack(anchor='w')
         ips = local_ips()
         if ips:
-            tk.Label(parent, text=T('my_ip') % '   '.join(ips), font=F['b'], bg=BG, fg=BLUE, anchor='w',
-                     justify='left', wraplength=px(640)).pack(fill='x', padx=24, pady=(0, 10))
+            flow(tk.Label(parent, text=T('my_ip') % '   '.join(ips), font=F['b'], bg=BG, fg=BLUE, anchor='w',
+                     justify='left', wraplength=px(640))).pack(fill='x', padx=24, pady=(0, 10))
         bid = build_id()
         if bid:
-            tk.Label(parent, text=T('build_id') % bid, font=F['b'], bg=BG, fg=BLUE, anchor='w',
-                     justify='left', wraplength=px(640)).pack(fill='x', padx=24, pady=(0, 10))
+            flow(tk.Label(parent, text=T('build_id') % bid, font=F['b'], bg=BG, fg=BLUE, anchor='w',
+                     justify='left', wraplength=px(640))).pack(fill='x', padx=24, pady=(0, 10))
         options_page(parent, 'coop')
         section(parent, T('how'))
         tk.Frame(parent, bg=BG, height=6).pack()
@@ -1977,7 +2103,7 @@ def main():
             tk.Label(c, text=n, font=F['b'], bg=CARD, fg=RED, anchor='nw').grid(row=i, column=0, sticky='nw', pady=2)
             w = tk.Label(c, text=what.replace('%s', val('coop_port') or COOP_PORT), font=F['n'], bg=CARD,
                          fg=BLUE, anchor='w', justify='left', wraplength=px(560))
-            w.grid(row=i, column=1, sticky='w', padx=(14, 0), pady=2)
+            flow(w).grid(row=i, column=1, sticky='ew', padx=(14, 0), pady=2)
 
     def p2_page(parent):
         page_head(parent, T('p2'), T('p2_sub'))
@@ -2006,8 +2132,8 @@ def main():
         c.columnconfigure(1, weight=1)
         for i, (n, what) in enumerate(T('p2_tips_list')):
             tk.Label(c, text=n, font=F['b'], bg=CARD, fg=RED, anchor='nw').grid(row=i, column=0, sticky='nw', pady=2)
-            tk.Label(c, text=what, font=F['n'], bg=CARD, fg=BLUE, anchor='w', justify='left',
-                     wraplength=px(560)).grid(row=i, column=1, sticky='w', padx=(14, 0), pady=2)
+            flow(tk.Label(c, text=what, font=F['n'], bg=CARD, fg=BLUE, anchor='w', justify='left',
+                          wraplength=px(560))).grid(row=i, column=1, sticky='ew', padx=(14, 0), pady=2)
 
     job = {'proc': None, 'log': [], 'ok': None, 'view': None}    # the build, kept across rebuilt pages
 
@@ -2047,13 +2173,13 @@ def main():
                                anchor='w', cursor=cursor, highlightthickness=0, bd=0)
             r.pack(fill='x')
             desc = T('gl_%s_d' % lang)
-            tk.Label(c, text=desc, font=F['s'], bg=CARD,
-                     fg=MUTED, anchor='w', justify='left', wraplength=px(600)).pack(fill='x', padx=(px(24), 0))
+            flow(tk.Label(c, text=desc, font=F['s'], bg=CARD,
+                     fg=MUTED, anchor='w', justify='left', wraplength=px(600))).pack(fill='x', padx=(px(24), 0))
             lab = tk.Label(c, text='', font=F['s'], bg=CARD, anchor='w')
             lab.pack(fill='x', padx=(px(24), 0))
             lang_rows[lang] = lab
-        tk.Label(parent, text=T('gl_coop'), font=F['s'], bg=BG, fg=MUTED, anchor='w', justify='left',
-                 wraplength=px(640)).pack(fill='x', padx=24)
+        flow(tk.Label(parent, text=T('gl_coop'), font=F['s'], bg=BG, fg=MUTED, anchor='w', justify='left',
+                 wraplength=px(640))).pack(fill='x', padx=24)
         lang_marks()
 
     def build_page(parent):
@@ -2074,8 +2200,8 @@ def main():
         log = tk.Text(c, height=14, font=('Consolas' if os.name == 'nt' else 'TkFixedFont', 9), bg=CARD,
                       fg=TEXT_C, bd=0, wrap='word', state='disabled')
         log.pack(fill='both', expand=True)
-        tk.Label(parent, text=T('build_note'), font=F['s'], bg=BG, fg=MUTED, anchor='w', justify='left',
-                 wraplength=px(640)).pack(fill='x', padx=24)
+        flow(tk.Label(parent, text=T('build_note'), font=F['s'], bg=BG, fg=MUTED, anchor='w', justify='left',
+                 wraplength=px(640))).pack(fill='x', padx=24)
         job['view'] = (log, note)
         show_log()
 
