@@ -202,8 +202,8 @@ int sprite_pick_bed(CPU *c) {
     for (int i = 0; i < n; i++) {
         if (!game_call(c, test, gh_addr(base + (uint32_t)i * 8u), 0)) continue;
         int col = i % cols, row = i / cols;
-        int32_t x = farm ? 400 * col - 4200 : 400 * col - 1420;
-        int32_t z = farm ? 1400 - 400 * row : 1020 - 400 * row;
+        int32_t x = 400 * col - 4200, z = 1400 - 400 * row;
+        if (!farm) gh_bed_xz(i, &x, &z);
         int64_t d = (int64_t)(x > sx ? x - sx : sx - x) + (z > sz ? z - sz : sz - z);
         if (best < 0 || d < bd) { best = i; bd = d; }
         if (!taken(rec, x, z) && (best_free < 0 || d < bfd)) { best_free = i; bfd = d; }

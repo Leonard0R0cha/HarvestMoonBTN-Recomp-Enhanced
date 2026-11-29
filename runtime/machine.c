@@ -61,7 +61,7 @@ enum { W_MERGE, W_SKIP, W_FIRST };
 static uint8_t *world_kind, *world_seen;
 #define GH_ROWS_AT 0x9B9E0u              /* the building picked at the carpenter's (buildorder.c, 16 bytes) and the
                                           * bigger greenhouse's rows 7-18 (greenhouse.c), out of the block */
-#define GH_ROWS_N (16 + 672)
+#define GH_ROWS_N (0x9C400u + 1064u - GH_ROWS_AT)   /* ... and the wide one's rows 19-37 (8009C400) */
 static uint8_t gh_seen[GH_ROWS_N];
 static int32_t money_seen;
 /* The clock: the minute goes on when a counter (a word at 8006C90C) reaches the hour's pace; in the
