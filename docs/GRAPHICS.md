@@ -9,6 +9,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | Setting | What it does | Needs |
 |---|---|---|
 | `upscale = 2..4` | draws everything a second time at 2–4× resolution, for display | |
+| `ssaa = 1` | smooth 3D polygon edges: Vulkan draws at twice the upscale and averages 2×2 (see "Smooth edges" below) | vulkan, upscale 2–4 |
 | `pgxp = 1` | 3D vertices at their exact sub-pixel position (no wobble), 2D objects placed exactly and scaled with depth like the ground | upscale 2+ |
 | `crackfix = 1` | closes the cracks PGXP opens between models (off: precise culling leaves few; only in hmbtn.ini) | pgxp |
 | `depthtest = 0` | turns off the depth test (as DuckStation's PGXP depth buffer; on with pgxp): the game's order everywhere | pgxp |
@@ -19,6 +20,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
 | `portraits = 1` | Dialogue portraits drawn with redrawn images from `textures/portraits/`, on and off apart from `texturepack` | upscale 2+ |
 | `hdimages = 0` | Pack images at the picture's resolution, not the window's (see "HD images" below) | |
+| `smoothsprites = 0` | Pack images drawn with their pixels as they are (nearest), not filtered (see "Smooth edges" below) | |
 | `dumptextures = 1` | 2D sprites' textures written to `textures/dump/`, to draw a pack from | upscale 2+ |
 
 The launcher (`launcher.pyw` in the build folder, needs Python) edits all of these.
@@ -483,6 +485,30 @@ downloads the pack named by `portraits.json` (at the repository's root, read fro
 SHA-256 and puts the images there, with `pack.txt` for the version. Offline, or with a bad file, it
 uses the pack written in `launcher.pyw` (`PORTRAITS`).
 
+**Smooth edges.** On the console a texel is drawn or not (colour 0 is see-through), so a pack image
+used to be cut the same way: alpha below 128 left out, the rest drawn opaque, each image pixel picked
+by the nearest one. An artist's soft edge came out as steps, an image at the game's own size drawn 4×
+showed each pixel as a block, and a big image (a 1142×928 weed drawn about 100 pixels wide) lost most
+of its pixels, so its outline sparkled as it moved.
+
+- **Semi-transparent pixels are blended** (always): the loader keeps each pixel's alpha (TexImage `a`,
+  `pc`), and the upscaled copy mixes what the sprite writes there (its blend, the mask, the depth test
+  as usual) with what was there by that alpha (`plot_alpha`). An image without such pixels is drawn as
+  before.
+- **`smoothsprites = 1`** (the default; `--no-smoothsprites` for pixel art): images are filtered where
+  they are drawn scaled. The CPU renderer samples bilinear, weighted by alpha so see-through pixels
+  don't darken the edge (`rep_sample`), from the mip level of the size drawn (`make_mips`: halvings,
+  colours weighted by alpha), so a cut-out edge too comes out soft. Vulkan's copy of the image is
+  averaged over each pixel's area when the image is bigger, premultiplied, and drawn with its own mip
+  levels.
+- **Vulkan** blends these images only with the depth test on (`depthtest = 1`, the default), where
+  primitives are drawn in the game's order (`Renderer::set_ordered`): a replaced sprite marked smooth
+  (`HdTexture::smooth`, the shader's `0x1000`) is drawn premultiplied over what is there
+  (`ONE, ONE_MINUS_SRC_ALPHA`); the framebuffer's alpha (the mask bit) stays as it was. Without the
+  depth test, or on a semi-transparent primitive, it is cut at half alpha as before. The shaders are
+  rebuilt with `runtime/vk/build_shaders.py` (glslang 16.6.0 reproduces the committed ones).
+- The game's state doesn't change: only the upscaled copy is drawn differently.
+
 **HD images** (`hdimages = 1`, the default). A replaced rectangle whose image has more pixels
 than the picture gives it (the 320×320 portraits below upscale 4, the title logo) is shown again
 over the picture at the window's own resolution, so it is as sharp at upscale 2 as at 4. The GPU
@@ -545,13 +571,46 @@ frame on the farm and 14 ms on the title screen.
   rucksack's selection box) aren't replaced.
 - Flipped rectangles (`GP0(E1h)` bits 12/13) read from another box and are drawn as usual, and so is
   anything drawn with a texture window (`GP0(E2h)`).
-- Upscaled picture only (upscale 2+), nearest sampling; widescreen squeezes a 4× image onto 3 pixels per
-  texel, so columns of it are dropped.
+- Upscaled picture only (upscale 2+). With `smoothsprites = 0`, nearest sampling: widescreen squeezes a
+  4× image onto 3 pixels per texel, so columns of it are dropped (see "Smooth edges" below).
 - Replacement colours are 15-bit, like the VRAM; opaque black is drawn as the darkest grey (0 would be
-  transparent). Where an image is opaque over a transparent texel (a smoother edge), that pixel is
-  never blended.
+  transparent).
+- Only the 2D sprites: a small 3D model (the mailbox, the fences) keeps the stepped edges of any 3D
+  polygon; there is no anti-aliasing for 3D.
 - The same picture with another palette is another key (a recoloured sprite needs its own image).
 - All images are read at start and kept in memory.
+
+## Smooth edges (`ssaa`)
+
+At upscale 2–8 the 3D edges are still hard steps, one picture pixel each: small models with
+long slanted edges (the mailbox, fences, the roofs) show them most. `ssaa = 1` (Vulkan, upscale
+2–4) supersamples: the renderers draw at twice the upscale (x8 at upscale 4) and each picture is
+shrunk to the upscale with a linear blit at exactly half the size, which is the average of each
+2×2 pixels. Everything else stays at the upscale (sprite moves, texture pack images, HD images,
+what gpu.c sees), so the depth test, the seam pass, texture packs, HD images, widescreen and the
+in-between pictures work unchanged; only the HUD squeezed in 21:9 gets a little softer where its
+texels fall between pixels.
+
+**Why not MSAA.** parallel-psx ships MSAA, but its textured shaders read VRAM per sample
+(`gl_SampleID`), so they run per sample, as costly as supersampling; the depth test refuses it
+(`set_ordered` needs a single-sample depth buffer and its second pass), and the tag renderers of
+the seam pass must not be multisampled.
+
+**What it costs** (Intel UHD 630, a recorded session on the farm, the GPU's time per picture):
+
+| | per picture |
+|---|---|
+| upscale 3 | 5.3 ms |
+| upscale 4 | 6.3 ms |
+| upscale 2 + ssaa (drawn at x4) | 5.4 ms |
+| upscale 3 + ssaa (x6) | 10.5 ms |
+| upscale 4 + ssaa (x8) | 17.5 ms |
+| upscale 8 | 23 ms |
+
+With the 60 fps camera (`interp`) a picture must take under 16.7 ms; on such graphics upscale 3 +
+ssaa does, upscale 4 + ssaa shows 30. Each picture is copied out of the upscaled VRAM as only its
+display area (`scanout_vram_to_texture` with an area): copying the whole of it (4096×2048 at
+upscale 4, 8192×4096 with ssaa) took half of the time above before.
 
 ## Testing method
 

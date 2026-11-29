@@ -113,7 +113,16 @@ extern int g_hud_call;            /* the HUD icon routine is calling the sprite 
  * texpack_load reads every <key>.png in a folder (g_texpack:
  * any there); texpack_find is safe on any thread once loaded. With g_texdump (texpack_dump_to), the
  * GPU writes each texture it could replace to <folder>/<key>.png (texpack_dump). */
-typedef struct { uint64_t key; int w, h; uint16_t *px; uint16_t *thin; } TexImage;   /* px: as texels, 0 = transparent */
+/* px: as texels, 0 = transparent (alpha below 128). a, pc: an image whose see-through pixels aren't all
+ * wholly so (smooth edges): each pixel's alpha, and the colour of each one that isn't wholly see-through
+ * (black 0421h, as px); NULL for the others. The upscaled copy blends those pixels over what is there. */
+/* mc, ma, mw, mh: its smaller copies (mip levels 1 .. nmip, each half the one before, colours weighted
+ * by alpha), for g_smooth_sprites where it is drawn smaller than it is; [0] unused */
+#define TEX_MIPS 12
+typedef struct {
+    uint64_t key; int w, h; uint16_t *px; uint16_t *thin; uint8_t *a; uint16_t *pc;
+    int nmip; int mw[TEX_MIPS], mh[TEX_MIPS]; uint16_t *mc[TEX_MIPS]; uint8_t *ma[TEX_MIPS];
+} TexImage;
 extern int g_texpack, g_texdump;
 /* 1: the palettes the game ships broken are mended as they are uploaded (gpu.c art_fixes) */
 extern int g_artfix;
@@ -123,6 +132,10 @@ extern int g_artfix;
  * where it is (gpu_hd_pieces): the frontend shows it again over the picture at the window's own
  * resolution, the parts of it nothing was drawn over since (the text box, a fade). */
 extern int g_hd_images;
+/* 1: texture pack images are filtered where they are drawn scaled (bilinear, their alpha too): smooth
+ * edges, also on an image with the game's own resolution drawn 4x. 0: nearest, each image pixel a block.
+ * Partly see-through pixels (TexImage a) are blended either way. */
+extern int g_smooth_sprites;
 const uint16_t *texpack_thin(const TexImage *r, int rad);   /* safe on any thread; rad: the same each time */
 typedef struct {
     const TexImage *img;

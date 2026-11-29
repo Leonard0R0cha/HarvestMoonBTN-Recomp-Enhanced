@@ -76,6 +76,7 @@ GAME_LANGS = ['en', 'pt', 'id', 'de', 'es', 'ja']
 OPTIONS = [
     ('video', 'video', 'renderer', 'choice:cpu|vulkan'),
     ('video', 'video', 'upscale', 'choice:1|2|3|4|5|6|8'),
+    ('video', 'video', 'ssaa', 'bool'),
     ('video', 'video', 'widescreen', 'choice:off|16:9|16:10|21:9'),
     ('video', 'video', 'pgxp', 'bool'),
     ('video', 'video', 'perspective', 'bool'),
@@ -83,6 +84,7 @@ OPTIONS = [
     ('video', 'video', 'vsync', 'bool:1'),
     ('video', 'video', 'texturepack', 'bool'),
     ('video', 'video', 'portraits', 'bool'),
+    ('video', 'video', 'smoothsprites', 'bool:1'),
     ('video', 'video', 'dumptextures', 'bool'),
     ('video', 'video', 'drawthreads', 'choice:auto|0|1|2|3|4'),
     ('video', 'video', 'scale', 'spin8'),
@@ -280,8 +282,10 @@ REQUIRES = {
     'perspective': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'interp': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'drawthreads': (_up2, 'need_up2'),
+    'ssaa': (lambda v: v('renderer') == 'vulkan' and v('upscale') in ('2', '3', '4'), 'need_vk_up4'),
     'texturepack': (_up2, 'need_up2'),
     'portraits': (_up2, 'need_up2'),
+    'smoothsprites': (_up2, 'need_up2'),
     'dumptextures': (_up2, 'need_up2'),
 }
 
@@ -301,12 +305,15 @@ TEXT = {
         'pgxp': ('Precise 3D (PGXP)', 'No more wobbling polygons, the PlayStation\'s trademark shimmer.'),
         'perspective': ('Perspective-correct textures', 'No warping on large floors and walls. Costs some '
                         'speed.'),
+        'ssaa': ('Smooth 3D edges (SSAA)', 'The graphics card draws the picture at twice the resolution and averages it down: no stair steps on the edges of small 3D models (the mailbox, fences). Costs about three times the graphics card\'s time (on a laptop\'s graphics: 60 fps camera falls back to 30 fps at 4x).'),
         'interp': ('60 fps camera', 'The camera and scenery move 60 times a second (the game itself still runs '
                    'at 30). Drawn on spare processor cores; F9 switches it while playing.'),
         'texturepack': ('Texture pack', 'Draws people, animals, field objects, text and the HUD with the images in '
                         'the textures folder (not the 3D world). See docs/GRAPHICS.md.'),
         'portraits': ('Redrawn portraits', "Characters' faces in conversations drawn anew in high resolution "
                       '(the images in textures/portraits). Off: the original portraits.'),
+        'smoothsprites': ('Smooth pack images', 'Texture pack images drawn smooth where they are scaled, edges '
+                          'too. Off: their pixels as they are (pixel art).'),
         'dumptextures': ('Dump textures', 'Writes each sprite texture the game shows to textures/dump, '
                          'to draw a texture pack from.'),
         'drawthreads': ('Drawing threads', 'Processor threads that draw the 3D together, each a share of the '
@@ -405,12 +412,15 @@ TEXT = {
         'pgxp': ('3D preciso (PGXP)', 'Acaba com os polígonos tremendo, o tremido típico do PlayStation.'),
         'perspective': ('Texturas com perspectiva correta', 'Sem distorção em chãos e paredes grandes. Pesa um '
                         'pouco.'),
+        'ssaa': ('Bordas 3D suaves (SSAA)', 'A placa de vídeo desenha a imagem com o dobro da resolução e tira a média: sem degraus nas bordas dos modelos 3D pequenos (a caixa de correio, as cercas). Custa cerca de três vezes o tempo da placa de vídeo (num vídeo integrado: a câmera a 60 fps volta a 30 fps em 4x).'),
         'interp': ('Câmera a 60 fps', 'A câmera e o cenário se movem 60 vezes por segundo (o jogo continua a '
                    '30). Usa núcleos livres do processador; F9 liga e desliga durante o jogo.'),
         'texturepack': ('Pacote de texturas', 'Desenha pessoas, animais, objetos do campo, texto e o HUD com as '
                         'imagens da pasta textures (não o mundo 3D). Veja docs/GRAPHICS.md.'),
         'portraits': ('Retratos redesenhados', 'Rostos dos personagens nas conversas redesenhados em alta '
                       'resolução (as imagens de textures/portraits). Desligado: os retratos originais.'),
+        'smoothsprites': ('Suavizar imagens do pacote', 'As imagens do pacote de texturas desenhadas suaves quando '
+                          'são ampliadas, bordas também. Desligado: os pixels como são (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Grava cada textura de sprite que o jogo mostra em textures/dump, '
                          'para criar um pacote de texturas.'),
         'drawthreads': ('Threads de desenho', 'Threads do processador que desenham o 3D juntas, cada uma uma '
@@ -509,12 +519,15 @@ TEXT = {
         'pgxp': ('3D preciso (PGXP)', 'Se acabaron los polígonos temblorosos, el temblor típico de PlayStation.'),
         'perspective': ('Texturas con perspectiva correcta', 'Sin deformación en suelos y paredes grandes. Cuesta '
                         'algo de velocidad.'),
+        'ssaa': ('Bordes 3D suaves (SSAA)', 'La tarjeta gráfica dibuja la imagen al doble de resolución y promedia: sin escalones en los bordes de los modelos 3D pequeños (el buzón, las cercas). Cuesta unas tres veces el tiempo de la tarjeta gráfica (en una gráfica integrada: la cámara a 60 fps vuelve a 30 fps en 4x).'),
         'interp': ('Cámara a 60 fps', 'La cámara y el escenario se mueven 60 veces por segundo (el juego sigue a '
                    '30). Usa núcleos libres del procesador; F9 lo alterna durante el juego.'),
         'texturepack': ('Paquete de texturas', 'Dibuja personas, animales, objetos del campo, texto y el HUD con las '
                         'imágenes de la carpeta textures (no el mundo 3D). Ver docs/GRAPHICS.md.'),
         'portraits': ('Retratos redibujados', 'Las caras de los personajes en las conversaciones redibujadas en '
                       'alta resolución (las imágenes de textures/portraits). Desactivado: los retratos originales.'),
+        'smoothsprites': ('Suavizar imágenes del paquete', 'Las imágenes del paquete de texturas dibujadas suaves '
+                          'al escalarlas, bordes incluidos. Desactivado: los píxeles tal cual (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Guarda cada textura de sprite que el juego muestra en textures/dump, '
                          'para crear un paquete de texturas.'),
         'drawthreads': ('Hilos de dibujo', 'Hilos del procesador que dibujan el 3D juntos, cada uno una parte de '
@@ -652,7 +665,7 @@ UI = {
         '(e.g. a,dpdown). Empty: the default.',
         'key_set': 'Set', 'key_add': 'Add', 'key_wait': 'Press a key... (Esc: cancel)',
         'key_bad': 'That key cannot be used',
-        'need_up2': 'Needs resolution 2 or more', 'need_pgxp': 'Needs Precise 3D (PGXP)',
+        'need_up2': 'Needs resolution 2 or more', 'need_vk_up4': 'Needs the Vulkan renderer and resolution 2 to 4', 'need_pgxp': 'Needs Precise 3D (PGXP)',
         'pic_tip': 'Click to see it in the game', 'pic_close': 'Close',
         'on': 'On', 'off': 'Off', 'browse': 'Browse...', 'default': 'default: %s',
         'close': 'Close', 'save': 'Save', 'play': 'Save and play',
@@ -772,7 +785,7 @@ UI = {
         '(ex.: a,dpdown). Vazio: o padrão.',
         'key_set': 'Definir', 'key_add': 'Adicionar', 'key_wait': 'Aperte uma tecla... (Esc: cancela)',
         'key_bad': 'Essa tecla não pode ser usada',
-        'need_up2': 'Precisa de resolução 2 ou mais', 'need_pgxp': 'Precisa do 3D preciso (PGXP)',
+        'need_up2': 'Precisa de resolução 2 ou mais', 'need_vk_up4': 'Precisa do renderizador Vulkan e resolução de 2 a 4', 'need_pgxp': 'Precisa do 3D preciso (PGXP)',
         'pic_tip': 'Clique para ver no jogo', 'pic_close': 'Fechar',
         'on': 'Ligado', 'off': 'Desligado', 'browse': 'Procurar...', 'default': 'padrão: %s',
         'close': 'Fechar', 'save': 'Salvar', 'play': 'Salvar e jogar',
@@ -893,7 +906,7 @@ UI = {
         '(p. ej. a,dpdown). Vacío: el predeterminado.',
         'key_set': 'Asignar', 'key_add': 'Añadir', 'key_wait': 'Pulsa una tecla... (Esc: cancelar)',
         'key_bad': 'Esa tecla no se puede usar',
-        'need_up2': 'Necesita resolución 2 o más', 'need_pgxp': 'Necesita el 3D preciso (PGXP)',
+        'need_up2': 'Necesita resolución 2 o más', 'need_vk_up4': 'Necesita el renderizador Vulkan y resolución de 2 a 4', 'need_pgxp': 'Necesita el 3D preciso (PGXP)',
         'pic_tip': 'Haz clic para verlo en el juego', 'pic_close': 'Cerrar',
         'on': 'Activado', 'off': 'Desactivado', 'browse': 'Buscar...', 'default': 'predeterminado: %s',
         'close': 'Cerrar', 'save': 'Guardar', 'play': 'Guardar y jugar',

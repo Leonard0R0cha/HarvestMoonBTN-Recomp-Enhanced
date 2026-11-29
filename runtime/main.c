@@ -224,6 +224,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "scale")) g_cfg.scale = atoi(val);
     else if (!strcmp(key, "upscale")) g_cfg.upscale = atoi(val);
     else if (!strcmp(key, "renderer")) g_cfg.renderer_vk = !strcmp(val, "vulkan");
+    else if (!strcmp(key, "ssaa")) g_cfg.ssaa = atoi(val);
     else if (!strcmp(key, "drawthreads")) g_cfg.draw_threads = !strcmp(val, "auto") ? -1 : atoi(val);
     else if (!strcmp(key, "p2view_upscale")) g_cfg.p2view_upscale = atoi(val);
     else if (!strcmp(key, "pgxp")) g_cfg.pgxp = atoi(val);
@@ -240,6 +241,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "dumptextures")) g_cfg.dumptextures = atoi(val);
     else if (!strcmp(key, "portraits")) g_cfg.portraits = atoi(val);
     else if (!strcmp(key, "hdimages")) g_cfg.hdimages = atoi(val);
+    else if (!strcmp(key, "smoothsprites")) g_cfg.smoothsprites = atoi(val);
     else if (!strcmp(key, "widescreen")) set_widescreen(val);
     else if (!strcmp(key, "fullscreen")) g_cfg.fullscreen = atoi(val);
     else if (!strcmp(key, "fastcd")) g_cfg.fast_cd = atoi(val);
@@ -419,6 +421,7 @@ static void usage(void) {
            "  --upscale N           internal resolution 1..4, 1..8 with Vulkan (default 1 = 320x240)\n"
            "  --drawthreads N       threads drawing the upscaled 3D, 0..4 (default: by processor)\n"
            "  --renderer R          cpu (default) or vulkan (experiment: parallel-psx draws the picture)\n"
+           "  --ssaa                smooth 3D edges: Vulkan draws at twice the upscale (2..4) and shrinks it\n"
            "  --pgxp                precise 3D vertex positions, less wobble (needs --upscale 2+)\n"
            "  --perspective         perspective-correct textures (needs --pgxp)\n"
            "  --no-sprite-depth     2D objects keep one size (they scale with depth by default, with --pgxp)\n"
@@ -429,6 +432,7 @@ static void usage(void) {
            "  --no-artfix           leave the palettes the original game ships broken as they are\n"
            "  --portraits           redrawn dialogue portraits from textures/portraits/ (needs --upscale 2+)\n"
            "  --no-hdimages         pack images (portraits) at the picture's resolution, not the window's\n"
+           "  --no-smoothsprites    pack images drawn with their pixels as they are (nearest), not filtered\n"
            "  --dumptextures        write the 2D sprites' textures to textures/dump/ (needs --upscale 2+)\n"
            "  --savedir DIR         memory card directory\n"
            "  --fastcd              faster disc loading (music streaming unaffected)\n"
@@ -522,6 +526,7 @@ int main(int argc, char **argv) {
     g_cfg.sprite_depth = 1;
     g_cfg.quickui = 1;
     g_cfg.hdimages = 1;
+    g_cfg.smoothsprites = 1;
     g_cfg.fastload = 1;
     g_cfg.skipscenes = 1;
     g_cfg.textspeed = 3;
@@ -551,6 +556,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--scale")) { g_cfg.scale = atoi(nx); i++; }
         else if (!strcmp(a, "--upscale")) { g_cfg.upscale = atoi(nx); i++; }
         else if (!strcmp(a, "--renderer")) { g_cfg.renderer_vk = !strcmp(nx, "vulkan"); i++; }
+        else if (!strcmp(a, "--ssaa")) g_cfg.ssaa = 1;
+        else if (!strcmp(a, "--no-ssaa")) g_cfg.ssaa = 0;
         else if (!strcmp(a, "--drawthreads")) { g_cfg.draw_threads = atoi(nx); i++; }
         else if (!strcmp(a, "--pgxp")) g_cfg.pgxp = 1;
         else if (!strcmp(a, "--perspective")) g_cfg.perspective = 1;
@@ -570,6 +577,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--no-portraits")) g_cfg.portraits = 0;
         else if (!strcmp(a, "--hdimages")) g_cfg.hdimages = 1;
         else if (!strcmp(a, "--no-hdimages")) g_cfg.hdimages = 0;
+        else if (!strcmp(a, "--smoothsprites")) g_cfg.smoothsprites = 1;
+        else if (!strcmp(a, "--no-smoothsprites")) g_cfg.smoothsprites = 0;
         else if (!strcmp(a, "--dumptextures")) g_cfg.dumptextures = 1;
         else if (!strcmp(a, "--widescreen")) { set_widescreen(nx); i++; }
         else if (!strcmp(a, "--savedir")) { snprintf(g_cfg.save_dir, sizeof g_cfg.save_dir, "%s", nx); i++; }
@@ -734,7 +743,7 @@ int main(int argc, char **argv) {
 #ifdef HMBTN_VULKAN
     /* experiment: parallel-psx draws the picture at the upscale (runtime/vk); the GPU (gpu.c) keeps
      * the native VRAM, and the upscaled copy's features are drawn by Vulkan */
-    if (g_cfg.renderer_vk && !(vk = vkr_init(g_cfg.upscale))) {
+    if (g_cfg.renderer_vk && !(vk = vkr_init(g_cfg.upscale, g_cfg.ssaa))) {
         LOGW("renderer vulkan: not available, using the CPU renderer");
         if (g_cfg.upscale > 4) g_cfg.upscale = 4;
     }
@@ -783,6 +792,7 @@ int main(int argc, char **argv) {
             LOGI("portraits: %d images in %s", texpack_load(dir) - n, dir);
         }
         g_hd_images = g_cfg.hdimages && g_texpack;
+        g_smooth_sprites = g_cfg.smoothsprites;
         if (g_cfg.dumptextures) {
             snprintf(dir, sizeof dir, "%stextures/dump", exe_dir);
             texpack_dump_to(dir);
