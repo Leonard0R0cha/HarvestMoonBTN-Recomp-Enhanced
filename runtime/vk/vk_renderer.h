@@ -22,7 +22,8 @@ typedef struct { float cx, cy, dx, dy, sx, sy; int32_t x, y, clip0, clip1; float
  * premultiplied (the image's soft edges, or gpu.h g_smooth_sprites: its filtered edges) */
 typedef struct { uint64_t key; const uint16_t *px; int w, h; float u0, v0, su, sv; const uint8_t *a; const uint16_t *pc; int smooth; } VkRep;
 
-int  vkr_init(int scale);                   /* 0: no Vulkan; scale 0: only the windows (vkr_window) */
+int  vkr_init(int scale, int ssaa);         /* 0: no Vulkan; scale 0: only the windows (vkr_window);
+                                             * ssaa: drawn at twice the scale and shrunk (smooth 3D edges) */
 /* a GP0 command (all of its words) after gpu.c ran it (prec: a polygon's PGXP corners, x, y, depth
  * each, depth 0: none): drawn once per move in xf (0: as it is,
  * -1: not at all: a menu tile none of whose copies is shown);

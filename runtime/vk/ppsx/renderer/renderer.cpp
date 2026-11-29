@@ -933,7 +933,7 @@ Renderer::DisplayRect Renderer::compute_display_rect()
 	return DisplayRect(left_offset, upper_offset, display_width, display_height);
 }
 
-ImageHandle Renderer::scanout_vram_to_texture(bool scaled)
+ImageHandle Renderer::scanout_vram_to_texture(bool scaled, const Rect *area)
 {
 	// Like scanout_to_texture(), but synchronizes the entire
 	// VRAM framebuffer atlas before scanout. Does not apply
@@ -943,7 +943,7 @@ ImageHandle Renderer::scanout_vram_to_texture(bool scaled)
 
 	atlas.flush_render_pass();
 
-	Rect vram_rect = {0, 0, FB_WIDTH, FB_HEIGHT};
+	Rect vram_rect = area ? *area : Rect{0, 0, FB_WIDTH, FB_HEIGHT};
 
 	if (scaled)
 		atlas.read_fragment(Domain::Scaled, vram_rect);
@@ -971,8 +971,8 @@ ImageHandle Renderer::scanout_vram_to_texture(bool scaled)
 	unsigned render_scale = scaled ? scaling : 1;
 
 	ImageCreateInfo info = ImageCreateInfo::render_target(
-			FB_WIDTH * render_scale,
-			FB_HEIGHT * render_scale,
+			vram_rect.width * render_scale,
+			vram_rect.height * render_scale,
 			VK_FORMAT_A1R5G5B5_UNORM_PACK16); // Default to 15bit color for now
 
 	info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;

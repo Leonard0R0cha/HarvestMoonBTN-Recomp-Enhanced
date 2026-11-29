@@ -304,6 +304,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `vsync` | `1` | wait for the screen's refresh (no tearing); on a 60/120/180/240 Hz screen the game keeps time with it (about 1% faster than the console), so the camera moves evenly. At other rates (e.g. 144 Hz) G-Sync/FreeSync makes it even; `0` = don't wait |
 |  | `renderer` | `cpu` | `vulkan` = the graphics card draws the picture (experimental; falls back to `cpu` without Vulkan) |
 |  | `upscale` | `2` | internal resolution 1–4, 1–8 with `renderer = vulkan` (2+ = smoother 3D edges; 4 = 1280×960, 8 = 2560×1920) |
+|  | `ssaa` | `0` | `1` = smooth 3D edges: with `renderer = vulkan` and `upscale` 2–4 the picture is drawn at twice the upscale and averaged 2×2 (supersampling); about three times the graphics card's work |
 |  | `drawthreads` | `auto` | threads that draw the upscaled 3D with the CPU renderer, `0`–`4`; `auto` = by processor |
 |  | `pgxp` | `1` | `1` = precise 3D vertex positions, no wobble; 2D objects get smaller further away, like the 3D ground (needs `upscale` 2+) |
 |  | `crackfix` | `0` | `1` = close the thin cracks between models that `pgxp` opens, about 1 ms a frame at upscale 4; precise culling leaves few (needs `pgxp`) |

@@ -48,7 +48,11 @@ static VkInstance instance;
 static Context *context;
 static Device *device;
 static Renderer *renderer;
-static int scale = 1;
+static int scale = 1;      /* the pictures' scale (upscale) */
+/* Supersampling (ssaa = 1): the renderers draw at rs = scale * ss, and each picture is shrunk to scale
+ * (2 x 2 pixels averaged: a linear blit at exactly half the size), which smooths polygon edges. All the
+ * rest (sprite moves, texture pack images, HD images, seams, what gpu.c sees) stays at scale. */
+static int ss = 1, rs = 1;
 
 /* GP0 state the renderer needs per primitive (E1 / polygon texpage, E2 ..) */
 static struct
@@ -131,7 +135,7 @@ static float moved(float p, int off, float c, float d, float s)
 	return (rintf((c + d + (p + off - c) * s) * scale) - 1.0f / 256.0f) / scale - off;
 }
 
-extern "C" int vkr_init(int s)
+extern "C" int vkr_init(int s, int aa)
 {
 	if (volkInitialize() != VK_SUCCESS)
 	{
@@ -195,7 +199,11 @@ extern "C" int vkr_init(int s)
 		return 1;
 	}
 	scale = s;
-	renderer = renderers[0] = new Renderer(*device, scale, 1, nullptr);
+	ss = aa && s >= 2 && s * 2 <= 8 ? 2 : 1;    /* up to x8 inside (upscale 4): x16 needs about 2 GB */
+	if (aa && ss == 1)
+		log_msg(1, "vk: ssaa needs upscale 2 to 4 (x%d: off)", s);
+	rs = scale * ss;
+	renderer = renderers[0] = new Renderer(*device, rs, 1, nullptr);
 	if (!renderer->is_valid())
 		return 0;
 	renderer->set_adaptive_smoothing(false);
@@ -205,7 +213,10 @@ extern "C" int vkr_init(int s)
 	renderer->toggle_display(true);
 	stats = getenv("HMBTN_VK_STATS") != nullptr;
 	g_vk_cpu_off = getenv("HMBTN_VK_CPU_OFF") != nullptr;
-	log_msg(2, "vk: parallel-psx at x%d on %s%s", scale, device->get_gpu_properties().deviceName,
+	char aa_note[48] = "";
+	if (ss > 1)
+		snprintf(aa_note, sizeof aa_note, " (ssaa: drawn at x%d, shrunk)", rs);
+	log_msg(2, "vk: parallel-psx at x%d%s on %s%s", scale, aa_note, device->get_gpu_properties().deviceName,
 	        g_vk_cpu_off ? " (CPU drawing off)" : "");
 	g_vk = scale;
 	return 1;
@@ -654,7 +665,7 @@ static void rect(const uint32_t *p, const VkXform *xf, int nxf, const VkRep *rep
 		if (nxf)
 		{
 			const VkXform &f = xf[k];
-			if (f.clip1 > f.clip0 && !renderer->set_scissor_columns(f.clip0, f.clip1))
+			if (f.clip1 > f.clip0 && !renderer->set_scissor_columns(f.clip0 * ss, f.clip1 * ss))
 				continue;   /* a menu tile's copy: only its own columns (see-through tiles blend once) */
 			x0 = moved(float(f.x - st.offx), st.offx, f.cx, f.dx, f.sx);
 			x1 = moved(float(f.x - st.offx + w), st.offx, f.cx, f.dx, f.sx);
@@ -865,7 +876,7 @@ static void dt_on()
 		return;
 	dt_failed[cur_inst] = !renderer->set_ordered(float(g_depth_margin));
 	if (dt_failed[cur_inst])
-		log_msg(1, "vk: no depth test on renderer %d (no D32S8 depth buffer at x%d)", cur_inst, scale);
+		log_msg(1, "vk: no depth test on renderer %d (no D32S8 depth buffer at x%d)", cur_inst, rs);
 }
 
 extern "C" void vkr_gp0(const uint32_t *p, const VkXform *xf, int nxf, int edge, const VkRep *rep, const float *prec,
@@ -1031,7 +1042,8 @@ static void kick(int x, int y, int dw, int dh)
 	dw = std::min(dw, 1024 - x);
 	dh = std::min(dh, 512 - y);
 	unsigned w = dw * scale, h = dh * scale;
-	ImageHandle img = renderer->scanout_vram_to_texture(true);
+	const Rect area = { unsigned(x), unsigned(y), unsigned(dw), unsigned(dh) };   /* only the display area */
+	ImageHandle img = renderer->scanout_vram_to_texture(true, &area);
 	renderer->flush();
 
 	ImageCreateInfo ii = ImageCreateInfo::render_target(w, h, VK_FORMAT_B8G8R8A8_UNORM);
@@ -1046,8 +1058,8 @@ static void kick(int x, int y, int dw, int dh)
 	cmd->image_barrier(*pend.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 	                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
 	                   VK_ACCESS_TRANSFER_WRITE_BIT);
-	cmd->blit_image(*pend.img, *img, { 0, 0, 0 }, { int(w), int(h), 1 }, { x * scale, y * scale, 0 },
-	                { int(w), int(h), 1 }, 0, 0, 0, 0, 1, VK_FILTER_NEAREST);
+	cmd->blit_image(*pend.img, *img, { 0, 0, 0 }, { int(w), int(h), 1 }, { 0, 0, 0 },
+	                { int(w) * ss, int(h) * ss, 1 }, 0, 0, 0, 0, 1, ss > 1 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
 	cmd->image_barrier(*pend.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 	                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
 	                   VK_ACCESS_TRANSFER_READ_BIT);
@@ -1072,12 +1084,13 @@ static void kick_all(int x, int y, int dw, int dh)
 	}
 	dw = std::min(dw, 1024 - x);
 	dh = std::min(dh, 512 - y);
-	unsigned w = dw * scale, h = dh * scale;
-	ImageHandle pic = renderer->scanout_vram_to_texture(true);
+	unsigned w = dw * rs, h = dh * rs;     /* at the renderers' scale (shrunk at the end with ssaa) */
+	const Rect area = { unsigned(x), unsigned(y), unsigned(dw), unsigned(dh) };   /* only the display area */
+	ImageHandle pic = renderer->scanout_vram_to_texture(true, &area);
 	renderer->flush();
 	int k = cur_inst;
 	use(k + 2);
-	ImageHandle tag = renderer->scanout_vram_to_texture(true);
+	ImageHandle tag = renderer->scanout_vram_to_texture(true, &area);
 	renderer->flush();
 	drawn = false;
 	use(k);
@@ -1113,7 +1126,7 @@ static void kick_all(int x, int y, int dw, int dh)
 		cmd->image_barrier(**dst[i], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 		                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
 		                   VK_ACCESS_TRANSFER_WRITE_BIT);
-		cmd->blit_image(**dst[i], **src[i], { 0, 0, 0 }, { int(w), int(h), 1 }, { x * scale, y * scale, 0 },
+		cmd->blit_image(**dst[i], **src[i], { 0, 0, 0 }, { int(w), int(h), 1 }, { 0, 0, 0 },
 		                { int(w), int(h), 1 }, 0, 0, 0, 0, 1, VK_FILTER_NEAREST);
 		cmd->image_barrier(**dst[i], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL,
 		                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -1139,7 +1152,7 @@ static void kick_all(int x, int y, int dw, int dh)
 	struct
 	{
 		int32_t w, h, n, pass, ox, oy;
-	} push = { int32_t(w), int32_t(h), scale, 0, x, y };
+	} push = { int32_t(w), int32_t(h), rs, 0, x, y };
 	cmd->push_constants(&push, 0, sizeof push);
 	cmd->dispatch((h + 63) / 64, 1, 1);     /* across: a row each */
 	cmd->barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -1151,7 +1164,27 @@ static void kick_all(int x, int y, int dw, int dh)
 		cmd->image_barrier(**img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 		                   VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
 		                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-	if (reading())
+	if (ss > 1)     /* ssaa: the picture shrunk to the scale, read back from it (B8G8R8A8: as 0xAARRGGBB) */
+	{
+		ImageHandle big = pend.img;
+		w /= ss;
+		h /= ss;
+		ImageCreateInfo ii = ImageCreateInfo::render_target(w, h, VK_FORMAT_B8G8R8A8_UNORM);
+		ii.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		ii.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+		pend.img = device->create_image(ii, nullptr);
+		cmd->image_barrier(*pend.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		                   VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		                   VK_ACCESS_TRANSFER_WRITE_BIT);
+		cmd->blit_image(*pend.img, *big, { 0, 0, 0 }, { int(w), int(h), 1 }, { 0, 0, 0 },
+		                { int(w) * ss, int(h) * ss, 1 }, 0, 0, 0, 0, 1, VK_FILTER_LINEAR);
+		cmd->image_barrier(*pend.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+		                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		                   VK_ACCESS_TRANSFER_READ_BIT);
+		if (reading())
+			read_back(cmd, *pend.img, w, h);
+	}
+	else if (reading())
 		read_back(cmd, *words, w, h);
 	kick_done(cmd, x, y, w, h);
 }
@@ -1236,7 +1269,7 @@ static void use(int k)
 	saved[cur_inst] = { renderer, st, draw_rect, pend, drawn };
 	if (!saved[k].renderer)
 	{
-		Renderer *r = renderers[k] = new Renderer(*device, scale, 1, nullptr);
+		Renderer *r = renderers[k] = new Renderer(*device, rs, 1, nullptr);
 		r->set_adaptive_smoothing(false);
 		r->set_filter_mode(Renderer::FilterMode::NearestNeighbor);
 		r->set_draw_rect({ 0, 0, 0, 0 });

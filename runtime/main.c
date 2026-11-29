@@ -224,6 +224,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "scale")) g_cfg.scale = atoi(val);
     else if (!strcmp(key, "upscale")) g_cfg.upscale = atoi(val);
     else if (!strcmp(key, "renderer")) g_cfg.renderer_vk = !strcmp(val, "vulkan");
+    else if (!strcmp(key, "ssaa")) g_cfg.ssaa = atoi(val);
     else if (!strcmp(key, "drawthreads")) g_cfg.draw_threads = !strcmp(val, "auto") ? -1 : atoi(val);
     else if (!strcmp(key, "p2view_upscale")) g_cfg.p2view_upscale = atoi(val);
     else if (!strcmp(key, "pgxp")) g_cfg.pgxp = atoi(val);
@@ -420,6 +421,7 @@ static void usage(void) {
            "  --upscale N           internal resolution 1..4, 1..8 with Vulkan (default 1 = 320x240)\n"
            "  --drawthreads N       threads drawing the upscaled 3D, 0..4 (default: by processor)\n"
            "  --renderer R          cpu (default) or vulkan (experiment: parallel-psx draws the picture)\n"
+           "  --ssaa                smooth 3D edges: Vulkan draws at twice the upscale (2..4) and shrinks it\n"
            "  --pgxp                precise 3D vertex positions, less wobble (needs --upscale 2+)\n"
            "  --perspective         perspective-correct textures (needs --pgxp)\n"
            "  --no-sprite-depth     2D objects keep one size (they scale with depth by default, with --pgxp)\n"
@@ -554,6 +556,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--scale")) { g_cfg.scale = atoi(nx); i++; }
         else if (!strcmp(a, "--upscale")) { g_cfg.upscale = atoi(nx); i++; }
         else if (!strcmp(a, "--renderer")) { g_cfg.renderer_vk = !strcmp(nx, "vulkan"); i++; }
+        else if (!strcmp(a, "--ssaa")) g_cfg.ssaa = 1;
+        else if (!strcmp(a, "--no-ssaa")) g_cfg.ssaa = 0;
         else if (!strcmp(a, "--drawthreads")) { g_cfg.draw_threads = atoi(nx); i++; }
         else if (!strcmp(a, "--pgxp")) g_cfg.pgxp = 1;
         else if (!strcmp(a, "--perspective")) g_cfg.perspective = 1;
@@ -739,7 +743,7 @@ int main(int argc, char **argv) {
 #ifdef HMBTN_VULKAN
     /* experiment: parallel-psx draws the picture at the upscale (runtime/vk); the GPU (gpu.c) keeps
      * the native VRAM, and the upscaled copy's features are drawn by Vulkan */
-    if (g_cfg.renderer_vk && !(vk = vkr_init(g_cfg.upscale))) {
+    if (g_cfg.renderer_vk && !(vk = vkr_init(g_cfg.upscale, g_cfg.ssaa))) {
         LOGW("renderer vulkan: not available, using the CPU renderer");
         if (g_cfg.upscale > 4) g_cfg.upscale = 4;
     }

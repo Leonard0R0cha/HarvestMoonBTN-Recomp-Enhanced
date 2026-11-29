@@ -9,6 +9,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | Setting | What it does | Needs |
 |---|---|---|
 | `upscale = 2..4` | draws everything a second time at 2–4× resolution, for display | |
+| `ssaa = 1` | smooth 3D polygon edges: Vulkan draws at twice the upscale and averages 2×2 (see "Smooth edges" below) | vulkan, upscale 2–4 |
 | `pgxp = 1` | 3D vertices at their exact sub-pixel position (no wobble), 2D objects placed exactly and scaled with depth like the ground | upscale 2+ |
 | `crackfix = 1` | closes the cracks PGXP opens between models (off: precise culling leaves few; only in hmbtn.ini) | pgxp |
 | `depthtest = 0` | turns off the depth test (as DuckStation's PGXP depth buffer; on with pgxp): the game's order everywhere | pgxp |
@@ -578,6 +579,38 @@ frame on the farm and 14 ms on the title screen.
   polygon; there is no anti-aliasing for 3D.
 - The same picture with another palette is another key (a recoloured sprite needs its own image).
 - All images are read at start and kept in memory.
+
+## Smooth edges (`ssaa`)
+
+At upscale 2–8 the 3D edges are still hard steps, one picture pixel each: small models with
+long slanted edges (the mailbox, fences, the roofs) show them most. `ssaa = 1` (Vulkan, upscale
+2–4) supersamples: the renderers draw at twice the upscale (x8 at upscale 4) and each picture is
+shrunk to the upscale with a linear blit at exactly half the size, which is the average of each
+2×2 pixels. Everything else stays at the upscale (sprite moves, texture pack images, HD images,
+what gpu.c sees), so the depth test, the seam pass, texture packs, HD images, widescreen and the
+in-between pictures work unchanged; only the HUD squeezed in 21:9 gets a little softer where its
+texels fall between pixels.
+
+**Why not MSAA.** parallel-psx ships MSAA, but its textured shaders read VRAM per sample
+(`gl_SampleID`), so they run per sample, as costly as supersampling; the depth test refuses it
+(`set_ordered` needs a single-sample depth buffer and its second pass), and the tag renderers of
+the seam pass must not be multisampled.
+
+**What it costs** (Intel UHD 630, a recorded session on the farm, the GPU's time per picture):
+
+| | per picture |
+|---|---|
+| upscale 3 | 5.3 ms |
+| upscale 4 | 6.3 ms |
+| upscale 2 + ssaa (drawn at x4) | 5.4 ms |
+| upscale 3 + ssaa (x6) | 10.5 ms |
+| upscale 4 + ssaa (x8) | 17.5 ms |
+| upscale 8 | 23 ms |
+
+With the 60 fps camera (`interp`) a picture must take under 16.7 ms; on such graphics upscale 3 +
+ssaa does, upscale 4 + ssaa shows 30. Each picture is copied out of the upscaled VRAM as only its
+display area (`scanout_vram_to_texture` with an area): copying the whole of it (4096×2048 at
+upscale 4, 8192×4096 with ssaa) took half of the time above before.
 
 ## Testing method
 
