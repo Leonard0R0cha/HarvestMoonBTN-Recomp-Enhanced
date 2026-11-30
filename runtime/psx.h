@@ -309,6 +309,7 @@ typedef struct {
     int  buildorder;            /* the carpenter lets the player pick the next building (buildorder.c) */
     int  sturdygreenhouse;      /* typhoons and blizzards do not break the greenhouse */
     int  spritehire;            /* the Chef hires the sprites: how many, 1 week / 30 days, paid; spring too */
+    int  spritespeed;           /* with spritehire: frames a sprite at work runs in one (1-6, 3) */
     int  bulkfood;              /* how many of a food on a shop's shelf, the rest to the rucksack / fridge */
     int  cheat_money;           /* cheats (cheats.c): the money on the farm the first time (0 = off) */
     int  cheat_stamina;         /* the farmers never tire */

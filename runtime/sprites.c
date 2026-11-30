@@ -12,7 +12,7 @@
  * answer, 5 "never mind") asks the job, then how many days.
  *
  * With the option, sprites work in spring too, their skills are kept at the highest (255), they
- * work WORK_SPEED times as fast, and the Chef always asks: after the job he asks how
+ * work spritespeed times as fast (1-6, 3 by default), and the Chef always asks: after the job he asks how
  * many of the sprites still free (left / right in his menu) and for how long, 1 week (200G a sprite)
  * or 30 days (450G a sprite), takes the money and sends that many to the same job (the others
  * first, the Chef himself last, so he stays home for the rest while any are left). The questions
@@ -53,7 +53,8 @@
 #define START_ACTION 0x8010CE80u   /* a sprite's new action (a0 the sprite, a1 the action) */
 #define SPRITE_UPDATE 0x8010CD80u  /* a sprite's frame: its action (a0 the sprite) ... */
 #define SPRITE_MOVE 0x8010CAA8u    /* ... then its move (position +56 += speed +72) */
-#define WORK_SPEED 3                /* frames a sprite at work runs in one */
+/* frames a sprite at work runs in one: the spritespeed option (1 = the game's pace) */
+static int work_speed(void) { int v = g_cfg.spritespeed; return v < 1 ? 1 : v > 6 ? 6 : v; }
 #define FRAME_LIST_COUNT 0x80128810u /* things put on the frame's list (800BE208, up to 50) */
 #define SOUND 0x8001FABCu           /* a sound effect (5: the number window's) */
 #define SPRITE_TEXTS 0x80127CF4u   /* each sprite's hire question (bank 2); +1 its "working" one */
@@ -134,7 +135,7 @@ void sprite_night(CPU *c) {
 }
 
 /* a sprite's frame (entry of 8010CD80, a0 the sprite; its caller moves it next with 8010CAA8): one
- * at work (actions 8-11: harvest, water, animals, coming to the farm) runs WORK_SPEED frames */
+ * at work (actions 8-11: harvest, water, animals, coming to the farm) runs work_speed() frames */
 void sprite_update(CPU *c) {
     static int busy;
     uint32_t rec = c->r[4];
@@ -146,7 +147,7 @@ void sprite_update(CPU *c) {
      * full early and the cows and sheep out on the farm walk a few steps, stop and turn, again
      * and again. The real frame, run next, puts the sprite on it as the game does. */
     uint32_t listed = MEM_R32(FRAME_LIST_COUNT);
-    for (int k = 1; k < WORK_SPEED; k++) {
+    for (int k = 1, n = work_speed(); k < n; k++) {
         game_call(c, SPRITE_UPDATE, rec, 0);
         game_call(c, SPRITE_MOVE, rec, 0);
     }
