@@ -132,12 +132,30 @@ static const char *word(int i) {
     return GAME_PT ? pt[i] : g_game_lang == 2 ? id[i] : g_game_lang == 4 ? es[i] : en[i];
 }
 
+/* The menu's title is the farm's name, a space and "Farm" (800FB908, from 800535C6). The Portuguese
+ * patch turned that "Farm" into four spaces and put nothing before the name, so here it reads
+ * "Fazenda <name>" (the name from 80070D18, as the game takes it). */
+#define FARM_NAME 0x80070D18u
+#define FARM_NAME_MAX 14
+
+static void farm_title(void) {
+    uint32_t at = put_text(TEXT_BUF, "Fazenda ") - 2;
+    for (int i = 0; i < FARM_NAME_MAX && at < TEXT_BUF + (TEXT_MAX - 1) * 2; i++, at += 2) {
+        uint16_t h = MEM_R16(FARM_NAME + (uint32_t)i * 2);
+        if (h == 0xFFFF) break;
+        MEM_W16(at, h);
+    }
+    MEM_W16(at, 0xFFFF);
+}
+
 /* the title's text, where the menu's routine is about to draw it (a1 at 800FC220) */
 uint32_t friend_title(CPU *c, uint32_t text) {
-    if (!g_cfg.friendpage || (int16_t)MEM_R16(PAGE) != FRIEND_PAGE) return text;
+    int friends = g_cfg.friendpage && (int16_t)MEM_R16(PAGE) == FRIEND_PAGE;
+    if (!friends && !GAME_PT) return text;
     keep();
     title_kept = 1;
-    put_text(TEXT_BUF, word(0));
+    if (friends) put_text(TEXT_BUF, word(0));
+    else farm_title();
     return TEXT_BUF;
 }
 
