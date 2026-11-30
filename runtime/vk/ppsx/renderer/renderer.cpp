@@ -933,7 +933,7 @@ Renderer::DisplayRect Renderer::compute_display_rect()
 	return DisplayRect(left_offset, upper_offset, display_width, display_height);
 }
 
-ImageHandle Renderer::scanout_vram_to_texture(bool scaled)
+ImageHandle Renderer::scanout_vram_to_texture(bool scaled, const Rect *area)
 {
 	// Like scanout_to_texture(), but synchronizes the entire
 	// VRAM framebuffer atlas before scanout. Does not apply
@@ -943,7 +943,7 @@ ImageHandle Renderer::scanout_vram_to_texture(bool scaled)
 
 	atlas.flush_render_pass();
 
-	Rect vram_rect = {0, 0, FB_WIDTH, FB_HEIGHT};
+	Rect vram_rect = area ? *area : Rect{0, 0, FB_WIDTH, FB_HEIGHT};
 
 	if (scaled)
 		atlas.read_fragment(Domain::Scaled, vram_rect);
@@ -971,8 +971,8 @@ ImageHandle Renderer::scanout_vram_to_texture(bool scaled)
 	unsigned render_scale = scaled ? scaling : 1;
 
 	ImageCreateInfo info = ImageCreateInfo::render_target(
-			FB_WIDTH * render_scale,
-			FB_HEIGHT * render_scale,
+			vram_rect.width * render_scale,
+			vram_rect.height * render_scale,
 			VK_FORMAT_A1R5G5B5_UNORM_PACK16); // Default to 15bit color for now
 
 	info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1645,6 +1645,8 @@ void Renderer::build_attribs(BufferVertex *output, const Vertex *vertices, unsig
 		// This flag says skip hd textures
 		param = param | 0x200;
 	}
+	else if (override_smooth(hd_texture_index) && render_state.semi_transparent == SemiTransparentMode::None)
+		param = param | 0x1000;     // HMBTN: smooth edges: premultiplied alpha, blended (ordered_set_state)
 
 	for (unsigned i = 0; i < count; i++)
 	{
@@ -2471,6 +2473,15 @@ void Renderer::ordered_set_state(const OrderedState &s)
 		cmd->set_specialization_constant(SpecConstIndex_OffsetUV, (int)s.st.offset_uv);
 		cmd->set_specialization_constant(SpecConstIndex_TransMode, s.pass ? TransMode::SemiTransOpaque : TransMode::Opaque);
 		cmd->set_scissor(s.st.scissor_index < 0 ? queue.default_scissor : queue.scissors[s.st.scissor_index]);
+		if (s.pass == 0 && s.st.textured && override_smooth(s.st.hd_texture_index))
+		{
+			// HMBTN: a texture pack image with smooth edges (the shader's 0x1000): premultiplied colour
+			// over what is there; the alpha (the mask bit) stays as it was
+			cmd->set_blend_enable(true);
+			cmd->set_blend_factors(VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+			                       VK_BLEND_FACTOR_ONE);
+			cmd->set_blend_op(VK_BLEND_OP_ADD);
+		}
 	}
 	if (s.depth == 0)
 		cmd->set_depth_test(false, false);

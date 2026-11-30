@@ -58,14 +58,18 @@ static int paeth(int a, int b, int c)
 }
 
 /* An 8-bit RGB or RGBA PNG as texels: 15-bit colour, alpha below 128 transparent (0), black as 0421h
- * (0 would be transparent). NULL when it can't be read. */
-static uint16_t *png_load(const char *path, int *pw, int *ph)
+ * (0 would be transparent). NULL when it can't be read. An image with see-through pixels that are not
+ * wholly transparent (a smooth edge) also gets *pa, the alpha of each pixel, and *ppc, the colour of
+ * each pixel that isn't wholly transparent (as px: black as 0421h), else they are NULL. */
+static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint16_t **ppc)
 {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
     uint8_t *f = NULL, *idat = NULL, *raw = NULL;
     uint16_t *px = NULL;
     size_t n = 0, ni = 0, pos = 8, stride = 0;
-    int w = 0, h = 0, bpp = 0, x, y;
+    int w = 0, h = 0, bpp = 0, x, y, partial = 0;
+    uint8_t *al = NULL;
+    uint16_t *pc = NULL;
     long len;
     FILE *fp = fopen(path, "rb");
     if (!fp)
@@ -97,8 +101,12 @@ static uint16_t *png_load(const char *path, int *pw, int *ph)
     stride = (size_t)w * (size_t)bpp;
     if (!bpp || !(raw = malloc((stride + 1) * (size_t)h)) ||
         zlib_inflate(idat, ni, raw, (stride + 1) * (size_t)h) != (long)((stride + 1) * (size_t)h) ||
-        !(px = malloc((size_t)w * (size_t)h * sizeof *px)))
+        !(px = malloc((size_t)w * (size_t)h * sizeof *px)) ||
+        (bpp == 4 && (!(al = malloc((size_t)w * (size_t)h)) || !(pc = malloc((size_t)w * (size_t)h * sizeof *pc))))) {
+        free(px);
+        px = NULL;
         goto done;
+    }
     for (y = 0; y < h; y++) {             /* undo the row filters, in place */
         uint8_t *r = raw + (size_t)y * (stride + 1), ft = r[0];
         const uint8_t *up = y ? r - stride : NULL;
@@ -112,17 +120,76 @@ static uint16_t *png_load(const char *path, int *pw, int *ph)
             const uint8_t *p = r + x * bpp;
             uint16_t c = (uint16_t)((p[0] >> 3) | ((p[1] >> 3) << 5) | ((p[2] >> 3) << 10));
             px[y * w + x] = bpp == 4 && p[3] < 128 ? 0 : c ? c : 0x0421;
+            if (bpp == 4) {
+                al[y * w + x] = p[3];
+                pc[y * w + x] = !p[3] ? 0 : c ? c : 0x0421;
+                partial |= p[3] && p[3] < 255;
+            }
         }
     }
     *pw = w;
     *ph = h;
+    if (partial) {
+        *pa = al;
+        *ppc = pc;
+        al = NULL;
+        pc = NULL;
+    }
 done:
     if (!px)
         LOGW("texture pack: cannot read %s (an 8-bit RGB or RGBA PNG)", path);
     free(f);
     free(idat);
     free(raw);
+    free(al);
+    free(pc);
     return px;
+}
+
+/* im's mip levels (gpu.h TexImage mc, ma): each pixel the average of the 2 x 2 below it (the last
+ * column and row of an odd size repeated), its colour weighted by alpha */
+static void make_mips(TexImage *im)
+{
+    int w = im->w, h = im->h, l;
+    const uint16_t *sc = im->a ? im->pc : im->px;
+    const uint8_t *sa = im->a;
+    im->nmip = 0;
+    for (l = 1; l < TEX_MIPS && (w > 1 || h > 1); l++) {
+        int nw = (w + 1) / 2, nh = (h + 1) / 2, x, y;
+        uint16_t *dc = malloc((size_t)nw * (size_t)nh * sizeof *dc);
+        uint8_t *da = malloc((size_t)nw * (size_t)nh);
+        if (!dc || !da) {
+            free(dc);
+            free(da);
+            break;
+        }
+        for (y = 0; y < nh; y++)
+            for (x = 0; x < nw; x++) {
+                uint32_t a = 0, r = 0, g = 0, b = 0, k;
+                for (k = 0; k < 4; k++) {
+                    int sx = 2 * x + (int)(k & 1), sy = 2 * y + (int)(k >> 1);
+                    sx = sx < w ? sx : w - 1;
+                    sy = sy < h ? sy : h - 1;
+                    const uint32_t c = sc[sy * w + sx], ca = sa ? sa[sy * w + sx] : c ? 255u : 0u;
+                    a += ca;
+                    r += ca * (c & 31u);
+                    g += ca * ((c >> 5) & 31u);
+                    b += ca * ((c >> 10) & 31u);
+                }
+                const uint32_t c = a ? ((r + a / 2) / a) | ((g + a / 2) / a) << 5 | ((b + a / 2) / a) << 10 : 0;
+                dc[y * nw + x] = (uint16_t)(a && !c ? 0x0421u : c);
+                da[y * nw + x] = (uint8_t)((a + 2) / 4);
+            }
+        im->mw[l] = nw;
+        im->mh[l] = nh;
+        im->mc[l] = dc;
+        im->ma[l] = da;
+        im->nmip = l;
+        sc = dc;
+        sa = da;
+        w = nw;
+        h = nh;
+    }
 }
 
 /* Reads every <key>.png (key: 16 hex digits) in dir and its folders (to keep a pack in parts, e.g.
@@ -149,14 +216,20 @@ int texpack_load(const char *dir)
         if (strlen(s) != 20 || strspn(s, "0123456789abcdefABCDEF") != 16 || (strcmp(s + 16, ".png") && strcmp(s + 16, ".PNG")))
             continue;
         snprintf(path, sizeof path, "%s/%s", dir, s);
-        if (!(im.px = png_load(path, &im.w, &im.h)))
+        im.a = NULL;
+        im.pc = NULL;
+        if (!(im.px = png_load(path, &im.w, &im.h, &im.a, &im.pc)))
             continue;
         im.key = strtoull(s, NULL, 16);
         im.thin = NULL;
+        im.nmip = 0;
         if (texpack_find(im.key)) {         /* the same key again (e.g. .png and .PNG): keep the first */
             free(im.px);
+            free(im.a);
+            free(im.pc);
             continue;
         }
+        make_mips(&im);
         imgs = realloc(imgs, (size_t)(nimgs + 1) * sizeof *imgs);
         imgs[nimgs++] = im;
         qsort(imgs, (size_t)nimgs, sizeof *imgs, key_cmp);
@@ -167,6 +240,7 @@ int texpack_load(const char *dir)
 }
 
 int g_hd_images;
+int g_smooth_sprites = 1;
 
 /* r's image with its opaque part shrunk by rad pixels (a pixel stays only if every pixel up to rad
  * away across and down is opaque), made once (the GPU and its in-between redraws on other threads

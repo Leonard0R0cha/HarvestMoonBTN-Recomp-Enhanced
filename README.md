@@ -304,6 +304,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `vsync` | `1` | wait for the screen's refresh (no tearing); on a 60/120/180/240 Hz screen the game keeps time with it (about 1% faster than the console), so the camera moves evenly. At other rates (e.g. 144 Hz) G-Sync/FreeSync makes it even; `0` = don't wait |
 |  | `renderer` | `cpu` | `vulkan` = the graphics card draws the picture (experimental; falls back to `cpu` without Vulkan) |
 |  | `upscale` | `2` | internal resolution 1–4, 1–8 with `renderer = vulkan` (2+ = smoother 3D edges; 4 = 1280×960, 8 = 2560×1920) |
+|  | `ssaa` | `0` | `1` = smooth 3D edges: with `renderer = vulkan` and `upscale` 2–4 the picture is drawn at twice the upscale and averaged 2×2 (supersampling); about three times the graphics card's work |
 |  | `drawthreads` | `auto` | threads that draw the upscaled 3D with the CPU renderer, `0`–`4`; `auto` = by processor |
 |  | `pgxp` | `1` | `1` = precise 3D vertex positions, no wobble; 2D objects get smaller further away, like the 3D ground (needs `upscale` 2+) |
 |  | `crackfix` | `0` | `1` = close the thin cracks between models that `pgxp` opens, about 1 ms a frame at upscale 4; precise culling leaves few (needs `pgxp`) |
@@ -314,6 +315,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `interp` | `1` | `1` = 60 fps camera: the camera and the 3D scenery move every VBlank while the game runs at 30 (needs `pgxp`; 3 extra CPU threads, shows 30 pictures a second where the PC can't keep up) |
 |  | `texturepack` | `0` | `1` = draw 2D sprites (people, animals, field objects, text, HUD) with the replacement images in `textures/` next to the game ([texture packs](docs/GRAPHICS.md#texture-packs); needs `upscale` 2+) |
 |  | `portraits` | `0` | `1` = draw the dialogue portraits with the redrawn images in `textures/portraits/` (same format as a texture pack, switched on and off on its own; needs `upscale` 2+; the launcher downloads them the first time) |
+|  | `smoothsprites` | `1` | `1` = texture pack images are smoothed where they are drawn scaled, their edges too (`0`: their pixels as they are, for pixel art); semi-transparent edges in an image are blended either way |
 |  | `dumptextures` | `0` | `1` = write each 2D sprite texture the game shows to `textures/dump/`, to draw a texture pack from (needs `upscale` 2+) |
 |  | `p2view_upscale` | `auto` | resolution of farmer 2's window in local co-op; `1` is the lightest |
 | `[behaviour]` | `fastforward` | `1` | allow holding Tab (or L3) to fast-forward |

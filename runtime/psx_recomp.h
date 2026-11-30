@@ -298,6 +298,7 @@ uint32_t bell_keep_going(CPU *c, uint32_t near);
 void bell_through(CPU *c);
 #define BELL_WALKERS 20
 void animal_marks(CPU *c);                       /* marks.c: the cares left over the animals */
+void horse_talked(CPU *c);                       /* marks.c: the day the horse was talked to */
 void mail_mark(CPU *c);                          /* marks.c: an envelope over the mailbox */
 int bell_walker(uint32_t rec);                   /* an animal the bell leads: its number, else -1 */
 uint32_t jukebox_song(uint32_t song);            /* jukebox.c: the farm's music, as chosen (F7) */
@@ -324,10 +325,18 @@ uint32_t season_name_x(uint32_t season, uint32_t x);
 uint32_t gh_addr(uint32_t a);                    /* greenhouse.c: the bigger greenhouse */
 int gh_field_at(CPU *c);
 uint32_t gh_row_ok(uint32_t y, uint32_t ok);
+uint32_t gh_draw_row_ok(uint32_t y, uint32_t ok);
+int gh_world_field(CPU *c);                      /* ... the wide greenhouse's new columns */
+int gh_bed_pos(CPU *c);
+void gh_draw_pos(CPU *c);
+uint32_t gh_paint_slot(CPU *c, uint32_t slot);
+void gh_clear_wide(int stage);
+void gh_bed_xz(int i, int32_t *x, int32_t *z);
 uint32_t gh_fields(uint32_t n);
 void gh_night_rows(CPU *c);
 void gh_clear(void);
 void gh_walk_area(void);
+void gh_tool_target(CPU *c);                     /* a tool's step across the wide greenhouse */
 void gh_floor_paint(CPU *c);
 void gh_model(CPU *c);
 void gh_card_save(void);
@@ -338,8 +347,10 @@ void build_menu_answered(uint32_t line);
 void build_started(CPU *c);
 uint32_t build_night(CPU *c, uint32_t first);
 uint32_t build_next(uint32_t next);
+uint32_t build_price(uint32_t at, uint32_t v);
 uint32_t build_label(uint32_t name);
 int build_has(int bit);              /* the sturdy (1) / bigger (2) greenhouse paid for */
+uint32_t build_owned(void);          /* the greenhouse's works done (with buildorder) */
 uint32_t farm_area_size(uint32_t entry, uint32_t size);   /* farmmix.c: the farm outside as built */
 void farm_area_loaded(uint32_t entry);
 void build_card_save(void);

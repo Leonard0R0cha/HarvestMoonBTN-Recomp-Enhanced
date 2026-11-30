@@ -4328,6 +4328,7 @@ struct HdTexture {
     SRect vram_rect;
     SRect texel_rect; // hd texels
     Vulkan::ImageHandle texture;
+    bool smooth = false; // HMBTN: a texture pack image with smooth edges (premultiplied alpha, blended)
 };
 
 struct DumpedMode {
@@ -4894,6 +4895,11 @@ public:
 	HdTexture override_next;
 	std::vector<HdTexture> override_tex;    // those in the queues
 	bool override_on = false;
+	// HMBTN: an override with smooth edges (HdTexture::smooth), drawn in order: blended
+	bool override_smooth(HdTextureHandle h) const
+	{
+		return ordered && h.palette_hash == OVERRIDE_HASH && h.index <= -2 && override_tex[-2 - h.index].smooth;
+	}
 
 	void set_texture_window(const TextureWindow &rect);
 	inline void set_texture_offset(unsigned x, unsigned y)
@@ -5000,7 +5006,8 @@ public:
 		render_state.dither_native_resolution = enable;
 	}
 
-	Vulkan::ImageHandle scanout_vram_to_texture(bool scaled = true);
+	// HMBTN: area: only that box of VRAM (the picture's display area), into an image its size
+	Vulkan::ImageHandle scanout_vram_to_texture(bool scaled = true, const Rect *area = nullptr);
 	Vulkan::ImageHandle scanout_to_texture();
 
 	inline void set_texture_mode(TextureMode mode)

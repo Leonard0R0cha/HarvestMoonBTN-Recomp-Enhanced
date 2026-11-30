@@ -93,6 +93,17 @@ void main()
 		}
 	}
 
+#ifndef TAG
+	// HMBTN: a texture pack image with smooth edges (premultiplied alpha), blended over what is there
+	// (Renderer::ordered_set_state); its colour is shaded as below, its opacity is the blend's
+	if ((vParam.z & 0x1000) != 0)
+	{
+		if (opacity <= 0.0)
+			discard;
+		FragColor = vec4(color.rgb * vColor.rgb * (255.0 / 128.0), opacity);
+		return;
+	}
+#endif
 	if (opacity < 0.5)
 		discard;
 
