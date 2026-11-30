@@ -242,21 +242,40 @@ static int way_free(int way, int now, uint32_t free_bits) {
 /* the cows and sheep the bell leads to the barn's door (bellherd, bell.c) walk the same way */
 #define WALKERS (SPRITE_COUNT + BELL_WALKERS)
 
+/* The bigger coop (80070D0A != 0; walk rectangles 80122C74) has the old half (z < -500) and the new
+ * one (z > 300) with the first row of feed boxes (80127EC0: x -760 + 400 col, z -410; the second
+ * row z 1990) and a wall between them for x -1200 to 1200: the only way across is the strip at
+ * x 1200 to 1700 on the right. A sprite feeding the first row from the new half walked straight at
+ * the box, was stopped 700 short of it and went round about for good. With the wall between, its
+ * way goes by that strip: first across to x 1450, then along it to the target's half. */
+#define COOP_BIG 0x80070D0Au
+#define COOP_PASS_X 1450
+static void coop_way(uint32_t rec, int32_t *tx, int32_t *tz) {
+    if (MEM_R16(AREA_KIND) != COOP_KIND || MEM_R16(rec + 48) != COOP_KIND || !MEM_R16(COOP_BIG)) return;
+    int32_t sx = (int32_t)MEM_R32(rec + 56), sz = (int32_t)MEM_R32(rec + 64);
+    int target_old = *tz < 0, sprite_old = sz < -100;
+    if (target_old == sprite_old) return;
+    if (sx < COOP_PASS_X - 150) { *tx = COOP_PASS_X; *tz = sz; }
+    else { *tx = COOP_PASS_X; *tz = target_old ? -600 : 500; }
+}
+
 /* the way to the target for walker i (0.. the sprites, then the bell's animals) */
 static uint32_t walk_toward(CPU *c, uint32_t rec, uint32_t way, int i) {
     int32_t speed = (int32_t)c->r[21];
     if (speed <= 0) return way;
     int now = MEM_R16(rec + 34) & 3;
     uint32_t free_bits = c->r[19];
-    int32_t dx = (int32_t)MEM_R32(rec + 88) - (int32_t)MEM_R32(rec + 56);
-    int32_t dz = (int32_t)MEM_R32(rec + 96) - (int32_t)MEM_R32(rec + 64);
+    int32_t gx = (int32_t)MEM_R32(rec + 88), gz = (int32_t)MEM_R32(rec + 96);
+    if (i < SPRITE_COUNT) coop_way(rec, &gx, &gz);
+    int32_t dx = gx - (int32_t)MEM_R32(rec + 56);
+    int32_t dz = gz - (int32_t)MEM_R32(rec + 64);
     int32_t ax = dx < 0 ? -dx : dx, az = dz < 0 ? -dz : dz;
     /* no nearer after a few picks (an animal or a wall across the way, gone round to and fro):
      * the game's own picks for a while, which go round it, then ours again */
     {
         static int32_t tx[WALKERS], tz[WALKERS], best[WALKERS];
         static uint8_t stall[WALKERS], game[WALKERS];
-        int32_t x = (int32_t)MEM_R32(rec + 88), z = (int32_t)MEM_R32(rec + 96);
+        int32_t x = gx, z = gz;
         if (x != tx[i] || z != tz[i]) { tx[i] = x; tz[i] = z; best[i] = ax + az; stall[i] = game[i] = 0; }
         if (game[i]) { game[i]--; best[i] = ax + az; return way; }
         if (ax + az < best[i] - 100) { best[i] = ax + az; stall[i] = 0; }
