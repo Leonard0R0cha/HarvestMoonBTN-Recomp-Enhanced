@@ -2085,6 +2085,17 @@ def main():
 
     def coop_page(parent):
         page_head(parent, T('coop'), T('coop_sub'))
+        # how it works first, then the buttons and options
+        section(parent, T('how'))
+        tk.Frame(parent, bg=BG, height=6).pack()
+        c = card(parent)
+        c.columnconfigure(1, weight=1)
+        for i, (n, what) in enumerate(T('how_list')):
+            tk.Label(c, text=n, font=F['b'], bg=CARD, fg=RED, anchor='nw').grid(row=i, column=0, sticky='nw', pady=2)
+            w = tk.Label(c, text=what.replace('%s', val('coop_port') or COOP_PORT), font=F['n'], bg=CARD,
+                         fg=BLUE, anchor='w', justify='left', wraplength=px(560))
+            flow(w).grid(row=i, column=1, sticky='ew', padx=(14, 0), pady=2)
+        tk.Frame(parent, bg=BG, height=6).pack()
         row = tk.Frame(parent, bg=BG)
         row.pack(fill='x', padx=24, pady=(0, 12))
         for i, (name, cmd) in enumerate((('host', coop_host), ('join', coop_join))):
@@ -2108,27 +2119,10 @@ def main():
             flow(tk.Label(parent, text=T('build_id') % bid, font=F['b'], bg=BG, fg=BLUE, anchor='w',
                      justify='left', wraplength=px(640))).pack(fill='x', padx=24, pady=(0, 10))
         options_page(parent, 'coop')
-        section(parent, T('how'))
-        tk.Frame(parent, bg=BG, height=6).pack()
-        c = card(parent)
-        c.columnconfigure(1, weight=1)
-        for i, (n, what) in enumerate(T('how_list')):
-            tk.Label(c, text=n, font=F['b'], bg=CARD, fg=RED, anchor='nw').grid(row=i, column=0, sticky='nw', pady=2)
-            w = tk.Label(c, text=what.replace('%s', val('coop_port') or COOP_PORT), font=F['n'], bg=CARD,
-                         fg=BLUE, anchor='w', justify='left', wraplength=px(560))
-            flow(w).grid(row=i, column=1, sticky='ew', padx=(14, 0), pady=2)
 
     def p2_page(parent):
         page_head(parent, T('p2'), T('p2_sub'))
-        c = card(parent, wood=True)
-        labs = [tk.Label(c, text=T('local'), font=F['h2'], bg=WOOD, fg=BLUE, anchor='w', justify='left'),
-                tk.Label(c, text=T('local_d'), font=F['s'], bg=WOOD, fg=TEXT_C, anchor='w', justify='left')]
-        labs[0].pack(fill='x')
-        labs[1].pack(fill='x', pady=(4, 10))
-        c.bind('<Configure>', lambda e: [l.configure(wraplength=max(px(80), e.width - px(34))) for l in labs])
-        button(c, T('local_btn'), lambda: play(['--p2']), accent=True, small=True).pack(anchor='w')
-        tk.Frame(parent, bg=BG, height=12).pack()
-        options_page(parent, 'p2')
+        # the controls and tips first, then the button and options
         section(parent, T('p2_keys'))
         tk.Frame(parent, bg=BG, height=6).pack()
         c = card(parent)
@@ -2147,6 +2141,16 @@ def main():
             tk.Label(c, text=n, font=F['b'], bg=CARD, fg=RED, anchor='nw').grid(row=i, column=0, sticky='nw', pady=2)
             flow(tk.Label(c, text=what, font=F['n'], bg=CARD, fg=BLUE, anchor='w', justify='left',
                           wraplength=px(560))).grid(row=i, column=1, sticky='ew', padx=(14, 0), pady=2)
+        tk.Frame(parent, bg=BG, height=6).pack()
+        c = card(parent, wood=True)
+        labs = [tk.Label(c, text=T('local'), font=F['h2'], bg=WOOD, fg=BLUE, anchor='w', justify='left'),
+                tk.Label(c, text=T('local_d'), font=F['s'], bg=WOOD, fg=TEXT_C, anchor='w', justify='left')]
+        labs[0].pack(fill='x')
+        labs[1].pack(fill='x', pady=(4, 10))
+        c.bind('<Configure>', lambda e: [l.configure(wraplength=max(px(80), e.width - px(34))) for l in labs])
+        button(c, T('local_btn'), lambda: play(['--p2']), accent=True, small=True).pack(anchor='w')
+        tk.Frame(parent, bg=BG, height=12).pack()
+        options_page(parent, 'p2')
 
     job = {'proc': None, 'log': [], 'ok': None, 'view': None}    # the build, kept across rebuilt pages
 
