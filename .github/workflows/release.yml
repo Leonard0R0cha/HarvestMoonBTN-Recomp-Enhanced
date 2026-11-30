@@ -41,7 +41,29 @@ jobs:
         with:
           python-version: '3.13'
 
-      - run: python -m pip install pyinstaller==6.22.3
+      # PyInstaller with its bootloader (the exe's own code) compiled here, not the one its wheel ships: that
+      # one is inside countless other programs, malware too, and antivirus machine learning flags the
+      # launcher for it (Defender's Trojan:Win32/Wacatac.B!ml)
+      - name: PyInstaller, with a bootloader built here
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: '1'
+        run: python -m pip install --no-binary pyinstaller pyinstaller==6.22.3
+
+      - name: The bootloader is not the wheel's
+        run: |
+          python -m pip download --quiet --only-binary :all: --no-deps -d "$RUNNER_TEMP/wheel" pyinstaller==6.22.3
+          python - "$RUNNER_TEMP/wheel" <<'EOF'
+          import glob, hashlib, os, sys, zipfile
+          import PyInstaller
+          name = 'bootloader/Windows-64bit-intel/runw.exe'
+          with open(os.path.join(os.path.dirname(PyInstaller.__file__), *name.split('/')), 'rb') as f:
+              ours = f.read()
+          with zipfile.ZipFile(glob.glob(os.path.join(sys.argv[1], '*.whl'))[0]) as z:
+              wheel = z.read('PyInstaller/' + name)
+          print('bootloader %s, the wheel\'s %s' % (hashlib.sha256(ours).hexdigest()[:16], hashlib.sha256(wheel).hexdigest()[:16]))
+          if ours == wheel:
+              sys.exit('::error::the bootloader is the wheel\'s, not built here')
+          EOF
 
       - run: python tools/build_launcher.py
 

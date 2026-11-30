@@ -8,7 +8,7 @@ build from their own disc. Rebuild it after changing launcher.pyw, the runtime o
 
 usage: python tools/build_launcher.py      (needs: pip install pyinstaller)
 """
-import ast, glob, os, shutil, subprocess, sys
+import ast, glob, os, re, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TPL = os.path.join(ROOT, 'dist-template')
@@ -31,6 +31,30 @@ def script_imports():
     return sorted(m for m in mods if m.split('.')[0] in sys.stdlib_module_names)
 
 
+def version_file(work):
+    """the exe's Windows version information (Properties > Details, Task Manager): product, description, the
+    launcher's VERSION and the licence's copyright line. An exe with none, around PyInstaller's bootloader,
+    is what antivirus machine learning takes for malware"""
+    with open(os.path.join(TPL, 'launcher.pyw'), encoding='utf-8') as f:
+        version = re.search(r"^VERSION = '([0-9.]+)'", f.read(), re.M).group(1)
+    with open(os.path.join(ROOT, 'LICENSE'), encoding='utf-8') as f:
+        copyright = next(line.strip() for line in f if line.startswith('Copyright'))
+    nums = tuple((list(map(int, version.split('.'))) + [0, 0, 0])[:4])
+    strings = [('CompanyName', 'HMBTN ReFarmed'),
+               ('FileDescription', 'Harvest Moon: Back to Nature launcher (HMBTN ReFarmed)'),
+               ('FileVersion', version), ('InternalName', NAME), ('LegalCopyright', copyright + ', MIT License'),
+               ('OriginalFilename', NAME + '.exe'), ('ProductName', 'HMBTN ReFarmed'), ('ProductVersion', version)]
+    path = os.path.join(work, 'version.txt')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write('VSVersionInfo(\n'
+                '  ffi=FixedFileInfo(filevers=%r, prodvers=%r, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1,\n'
+                '                    subtype=0x0, date=(0, 0)),\n'
+                '  kids=[StringFileInfo([StringTable(%r, [%s])]),\n'
+                '        VarFileInfo([VarStruct(%r, [1033, 1200])])])\n'
+                % (nums, nums, '040904B0', ', '.join('StringStruct(%r, %r)' % kv for kv in strings), 'Translation'))
+    return path
+
+
 def main():
     work = os.path.join(ROOT, 'build', 'launcher')
     src = os.path.join(work, 'src')
@@ -41,8 +65,10 @@ def main():
     shutil.copytree(TPL, os.path.join(src, 'dist-template'), ignore=skip)
     shutil.copy2(os.path.join(ROOT, 'build.py'), src)
     hidden = [arg for m in script_imports() for arg in ('--hidden-import', m)]
+    os.makedirs(work, exist_ok=True)
+    info = ['--version-file', version_file(work)] if os.name == 'nt' else []
     subprocess.check_call([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed',
-                           '--name', NAME, *hidden,
+                           '--name', NAME, *hidden, *info,
                            '--icon', os.path.join(TPL, 'launcher-assets', 'icon.ico'),
                            '--add-data', src + os.pathsep + 'src', '--distpath', TPL, '--workpath', work,
                            '--specpath', work, os.path.join(TPL, 'launcher.pyw')])
