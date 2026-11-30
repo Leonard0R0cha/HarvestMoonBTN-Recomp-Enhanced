@@ -37,6 +37,7 @@
 #define ANIMAL_COUNT 20u
 #define DOG 0x800759E4u
 #define HORSE 0x80075AD4u
+#define HORSE_GROWN 351             /* the horse's kind once grown (350 the foal); riding asks 351 (800CBE74) */
 #define COOP_FEED 0x8007130Eu
 #define COOP_KIND 4
 #define FARM_KIND 1
@@ -250,8 +251,8 @@ static unsigned cares_left(uint32_t rec, int *tall) {
     if (rec == DOG) return f & 6 ? 0 : 1u << TALK;
     if (rec == HORSE) {
         *tall = 1;
-        need = 1u << TALK | 1u << BRUSH;
-        if (horse_day == today()) need &= ~(1u << TALK);
+        need = 1u << BRUSH;
+        if (MEM_R16(rec) != HORSE_GROWN && horse_day != today()) need |= 1u << TALK;
     } else if (in_table(rec, CHICKENS, CHICKEN_SIZE, CHICKEN_COUNT)) {
         if (MEM_R16(rec) != HEN || f & 1) return 0;
         int area = (int16_t)MEM_R16(rec + 48);
