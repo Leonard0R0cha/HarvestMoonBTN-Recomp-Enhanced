@@ -36,9 +36,11 @@
 #include "text_pt.h"
 
 #define BUILDINGS 5
-#define WORKS 7                    /* + the sturdy greenhouse (5) and the bigger (6) */
+#define WORKS 9                    /* + the sturdy greenhouse (5), the bigger (6) and the wide's stages (7, 8) */
 #define STURDY 5
 #define BIGGER 6
+#define WIDE3 7
+#define WIDE4 8
 #define FIRST_FLAG 58
 #define KITCHEN 1
 #define BIG_HOUSE 3
@@ -54,7 +56,8 @@
 #define OFFER_NEXT 5               /* the state after the offer's text: its yes / no */
 #define SHOW_TEXT 9
 #define PICKED 0x8009B9E0u         /* word: 1 + the work paid for until it is done, else 0 */
-#define OWNED 0x8009B9E4u          /* word: bit 0 the sturdy greenhouse, bit 1 the bigger, bit 31
+#define OWNED 0x8009B9E4u          /* word: bit 0 the sturdy greenhouse, bit 1 the bigger, bits 2 and 3
+                                    * the wide one's 3rd and 4th stages, bit 31
                                     * a save from before them (settled once the game is in) */
 #define UNSETTLED 0x80000000u
 #define TEXT_BUF 0x8006E110u       /* the text being shown (gp+828) */
@@ -67,10 +70,14 @@
 #define OWNED_MARK 0x3230424Fu     /* "OB02": and the greenhouse's works done (+8) */
 
 static const char *const names[WORKS] = { "Hen House", "Kitchen", "Barn", "Bigger house", "Greenhouse",
-                                          "Sturdy greenhouse", "Bigger greenhouse" };
+                                          "Sturdy greenhouse", "Bigger greenhouse", "Wide greenhouse",
+                                          "Greenhouse stage 4" };
 static const char *const names_pt[WORKS] = { "Galinheiro maior", "Cozinha", "Estábulo maior", "Casa maior", "Estufa",
-                                             "Estufa resistente", "Estufa maior" };
-static const uint16_t work_price[WORKS][2] = { [STURDY] = { 10000, 700 }, [BIGGER] = { 30000, 500 } };
+                                             "Estufa resistente", "Estufa maior", "Estufa larga",
+                                             "Estufa etapa 4" };
+/* (the game reads a price as a signed halfword: past 32767 build_price gives it whole) */
+static const uint32_t work_price[WORKS][2] = { [STURDY] = { 10000, 700 }, [BIGGER] = { 30000, 500 },
+                                               [WIDE3] = { 80000, 900 } };
 
 enum { NONE, WANT_MENU, MENU };
 static int phase, n_lines, work, work_text;
@@ -83,7 +90,7 @@ static int built(int b) {
     return (int)((MEM_R32(FLAGS + (f >> 5) * 4u) >> (f & 31u)) & 1u);
 }
 
-static uint32_t owned_bit(int w) { return w == STURDY ? 1u : 2u; }
+static uint32_t owned_bit(int w) { return 1u << (w - STURDY); }
 
 /* a save from before the works keeps what its options gave it: with the greenhouse built, the
  * ones on are done (the card is read before the game's data is back: settled when first asked) */
@@ -99,18 +106,32 @@ static uint32_t owned_now(void) {
     return owned;
 }
 
-/* a greenhouse's work wanted (its option on) and not done yet: the bigger after the sturdy */
+/* a greenhouse's work wanted (its option on) and not done yet: the bigger after the sturdy, the
+ * wide one's stages after the bigger, one after the other */
 static int work_left(int w) {
     if (!(w == STURDY ? g_cfg.sturdygreenhouse : g_cfg.biggreenhouse)) return 0;
     if (!built(GREENHOUSE) || MEM_R16(GH_BUILT) == 0) return 0;
     uint32_t owned = owned_now();
     if (owned & owned_bit(w)) return 0;
+    if (w == WIDE4) return 0;                   /* the wide greenhouse is built at once (WIDE3) */
+    if (w == WIDE3) return (owned & owned_bit(BIGGER)) != 0;
     return w == STURDY || !g_cfg.sturdygreenhouse || (owned & owned_bit(STURDY));
+}
+
+static int any_work_left(void) {
+    for (int w = STURDY; w < WORKS; w++)
+        if (work_left(w)) return 1;
+    return 0;
 }
 
 /* the sturdy (1) / bigger (2) greenhouse: always without buildorder, else once done */
 int build_has(int bit) {
     return !g_cfg.buildorder || (owned_now() & (uint32_t)bit) != 0;
+}
+
+/* the greenhouse's works done (the wide one's stages: bits 4 and 8, only with buildorder) */
+uint32_t build_owned(void) {
+    return g_cfg.buildorder ? owned_now() : 0u;
 }
 
 static int list_lines(void) {
@@ -130,12 +151,17 @@ static void price_back(void) {
     work_text = 0;
 }
 
+/* the price read at 80118568 (enough money?) and 801185C4 (paid): a work's whole */
+uint32_t build_price(uint32_t at, uint32_t v) {
+    return gh_price_set && work && at == GH_PRICE ? work_price[work][0] : v;
+}
+
 /* a greenhouse's work offered in the greenhouse's place: its price and its text */
 static void offer_work(int w) {
     if (!gh_price_set) gh_price_orig = MEM_R32(GH_PRICE);
     gh_price_set = 1;
-    MEM_W16(GH_PRICE, work_price[w][0]);
-    MEM_W16(GH_PRICE + 2u, work_price[w][1]);
+    MEM_W16(GH_PRICE, (uint16_t)(work_price[w][0] > 32767u ? 32767u : work_price[w][0]));
+    MEM_W16(GH_PRICE + 2u, (uint16_t)work_price[w][1]);
     MEM_W32(OFFERED, GREENHOUSE);
     MEM_W32(TEXT_ID, OFFER_TEXT + GREENHOUSE);
     work = w;
@@ -149,7 +175,7 @@ uint32_t build_next(uint32_t next) {
     if (g_view2_run || !g_cfg.buildorder) return next;
     price_back();
     phase = NONE;
-    if (next == 0xFFFFFFFFu && (work_left(STURDY) || work_left(BIGGER))) return GREENHOUSE;
+    if (next == 0xFFFFFFFFu && any_work_left()) return GREENHOUSE;
     return next;
 }
 
@@ -251,12 +277,16 @@ void build_text_loaded(void) {
     shop_names();
     if (work_text && MEM_R32(TEXT_ID) == OFFER_TEXT + GREENHOUSE) {
         work_text = 0;
-        uint32_t at = put_words(TEXT_HEAD, GAME_PT ? (work == STURDY
-            ? "Estufa resistente? Nenhuma\ntempestade vai derrubá-la.\n10000G e 700 tábuas. Tudo bem?"
-            : "Uma Estufa maior? Ela vai\nganhar mais 12 fileiras.\n30000G e 500 tábuas. Tudo bem?")
-            : work == STURDY
-            ? "A sturdy greenhouse? Storms\nwon't break it anymore.\n10000G and 700 lumber. OK?"
-            : "A bigger greenhouse? I'll make\nit 12 rows deeper.\n30000G and 500 lumber. OK?");
+        static const char *const offer[2][WORKS] = {
+            { [STURDY] = "A sturdy greenhouse? Storms\nwon't break it anymore.\n10000G and 700 lumber. OK?",
+              [BIGGER] = "A bigger greenhouse? I'll make\nit 12 rows deeper.\n30000G and 500 lumber. OK?",
+              [WIDE3] = "Widen the greenhouse? I'll add\n133 fields beside it.\n80000G and 900 lumber. OK?",
+              [WIDE4] = "Finish the wide greenhouse?\nI'll add 84 more fields.\n50000G and 750 lumber. OK?" },
+            { [STURDY] = "Estufa resistente? Nenhuma\ntempestade vai derrubá-la.\n10000G e 700 tábuas. Tudo bem?",
+              [BIGGER] = "Uma Estufa maior? Ela vai\nganhar mais 12 fileiras.\n30000G e 500 tábuas. Tudo bem?",
+              [WIDE3] = "Ampliar a Estufa para o lado?\nEla ganha mais 133 canteiros.\n80000G e 900 tábuas. Tudo bem?",
+              [WIDE4] = "Terminar a Estufa grande?\nEla ganha mais 84 canteiros.\n50000G e 750 tábuas. Tudo bem?" } };
+        uint32_t at = put_words(TEXT_HEAD, offer[GAME_PT ? 1 : 0][work]);
         put(at, 0xFFFF);
         return;
     }
@@ -305,10 +335,11 @@ uint32_t build_night(CPU *c, uint32_t first) {
     uint32_t picked = MEM_R32(PICKED);
     if (g_view2_run || !g_cfg.buildorder) return first;
     MEM_W32(PICKED, 0);
-    if (picked == STURDY + 1u || picked == BIGGER + 1u) {
+    if (picked >= STURDY + 1u && picked <= (uint32_t)WORKS) {
         int w = (int)picked - 1;
-        MEM_W32(OWNED, owned_now() | owned_bit(w));
+        MEM_W32(OWNED, owned_now() | owned_bit(w) | (w == WIDE3 ? owned_bit(WIDE4) : 0u));
         if (w == BIGGER) gh_clear();               /* the new rows: empty fields */
+        if (w == WIDE3) { gh_clear_wide(1); gh_clear_wide(2); }
         c->r[16] = FIRST_FLAG + GREENHOUSE;        /* no building: its flag is set again */
         c->r[17] = FIRST_FLAG + GREENHOUSE;
         LOGI("buildorder: %s done", names[w]);
@@ -334,5 +365,11 @@ void build_card_load(void) {
     if (!g_cfg.buildorder) return;
     uint32_t mark = MEM_R32(CARD_PICKED);
     MEM_W32(PICKED, mark == OWNED_MARK || mark == PICKED_MARK ? MEM_R32(CARD_PICKED + 4u) : 0u);
-    MEM_W32(OWNED, mark == OWNED_MARK ? MEM_R32(CARD_PICKED + 8u) & 3u : UNSETTLED);
+    MEM_W32(OWNED, mark == OWNED_MARK ? MEM_R32(CARD_PICKED + 8u) & 15u : UNSETTLED);
+    /* a save from when the wide greenhouse came in two stages, with the 3rd only: now all of it */
+    uint32_t owned = MEM_R32(OWNED);
+    if (!(owned & UNSETTLED) && (owned & owned_bit(WIDE3)) && !(owned & owned_bit(WIDE4))) {
+        MEM_W32(OWNED, owned | owned_bit(WIDE4));
+        gh_clear_wide(2);
+    }
 }

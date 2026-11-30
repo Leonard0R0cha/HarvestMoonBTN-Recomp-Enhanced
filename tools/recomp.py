@@ -567,10 +567,17 @@ MODULE_SITE_HOOKS = {
                 # loads at +30956), a field drawn by lot (800DAE1C, 49 of them) and the sprites' (80110658,
                 # 801106BC; their field at 8010D440)
                 0x800D9FB4: 'R[3] = gh_addr(R[3] + 30956u) - 30956u; R[2] = gh_addr(R[2] + 30956u) - 30956u;',
-                0x800DA358: 'R[2] = gh_row_ok(R[17], R[2]);',
+                0x800DA358: 'R[2] = gh_draw_row_ok(R[17], R[2]);',
+                # ... and the wide greenhouse's new columns: a thing's place (after its x is stored at
+                # sp+24, z in v0) and a field's slot in the floor polygons' table (8011E1E8's v1)
+                0x800D9F90: 'gh_draw_pos(c);', 0x8011E23C: 'R[3] = gh_paint_slot(c, R[3]);',
                 0x800DAE1C: 'R[20] = gh_fields(R[20]);', 0x800DAE4C: 'R[4] = gh_addr(R[4]);',
                 0x801106BC: 'R[20] = gh_fields(R[20]);', 0x80110738: 'R[4] = gh_addr(R[4]);',
                 0x8010D440: 'R[4] = gh_addr(R[4]);',
+                # ... and a tool's step from the farmer's field across the wide greenhouse (800C5134)
+                0x800C5134: 'gh_tool_target(c);',
+                # the carpenter's price past 32767 (a signed halfword to the game): the money test and the payment
+                0x80118568: 'R[4] = build_price(R[19], R[4]);', 0x801185C4: 'R[4] = build_price(R[19], R[4]);',
                 0x800FB664: 'g_clock_draw = 0;',     # back from the clock routine (jal at 800FB65C)
                 0x800C7B70: 'R[3] = p2_x_target(R[3]);',
                 # the map screen (SELECT) draws the map picture (320x240 in quads: the map and a
@@ -642,7 +649,11 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   # the bigger greenhouse: a field (grid, x, y), the fields emptied and
                                   # where people may walk in it (the rectangles of 800BE5A0)
                                   0x800DAF60: 'if (gh_field_at(c)) return;', 0x800D7B24: 'gh_clear();',
-                                  0x800BE5A0: 'gh_walk_area();'}}
+                                  0x800BE5A0: 'gh_walk_area();',
+                                  # the wide greenhouse: a place to a field (8011E090) and a field to
+                                  # its place (800D812C) in the new columns
+                                  0x8011E090: 'if (gh_world_field(c)) return;',
+                                  0x800D812C: 'if (gh_bed_pos(c)) return;'}}
 # The Harvest Sprites hired through the Chef (spritehire, runtime/sprites.c; a site hook runs after
 # its instruction): the talk's checks (8010DA04: +184 talked to once at 8010DB00, friendship >= 50
 # at 8010DB14, spring's sixth talk at 8010DC38), the hire menu (8010E6E8; the days question's answer after its jal at 8010E928, the
