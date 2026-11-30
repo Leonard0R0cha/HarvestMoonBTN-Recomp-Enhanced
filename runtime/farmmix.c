@@ -226,6 +226,27 @@ static int gotz_stage(void) {
     return p - 1 < BUILDINGS ? (int)p - 1 : GREENHOUSE_B;
 }
 
+/* the greenhouse's works (sturdy, bigger, wider: it already stands): Gotz's way is the one to
+ * build it, along z 800 to x -7500, inside the building (its front wall at x -6800, z 400..1600,
+ * the door at z 768..1152). He works outside beside the door instead: the same way along z 500,
+ * to x -6550 (points of the path: x, y, z halfwords) */
+#define GOTZ_X_FROM (-7500)
+#define GOTZ_X_TO (-6550)
+#define GOTZ_X_TURN (-4724)
+#define GOTZ_Z_FROM 800
+#define GOTZ_Z_TO 500
+static void gotz_beside_greenhouse(uint8_t *out) {
+    for (uint32_t o = PATHS; o + 6 <= PATHS_END; o += 2) {
+        int16_t x, z;
+        memcpy(&x, out + o, 2);
+        memcpy(&z, out + o + 4, 2);
+        if (z != GOTZ_Z_FROM || (x != GOTZ_X_FROM && x != GOTZ_X_TURN)) continue;
+        if (x == GOTZ_X_FROM) { x = GOTZ_X_TO; memcpy(out + o, &x, 2); }
+        z = GOTZ_Z_TO;
+        memcpy(out + o + 4, &z, 2);
+    }
+}
+
 /* the farm needs building: buildorder, a farm area, the buildings (or Gotz's way) out of order */
 static int wanted(uint32_t area, unsigned *t, int *g) {
     if (!g_cfg.buildorder || area >= FARM_AREAS) return 0;
@@ -382,6 +403,7 @@ void farm_area_loaded(uint32_t entry) {
         }
         /* Gotz goes to the building paid for */
         if (g >= 0) memcpy(out + PATHS, stage[g].b + PATHS, PATHS_END - PATHS);
+        if (g == GREENHOUSE_B && MEM_R32(PICKED) - 1u > GREENHOUSE_B) gotz_beside_greenhouse(out);
 
         uint32_t buf = MEM_R32(BUFFER_PTR);
         for (uint32_t k = 0; k < tail + tail_len; k += 4) { uint32_t w; memcpy(&w, out + k, 4); MEM_W32(buf + k, w); }
