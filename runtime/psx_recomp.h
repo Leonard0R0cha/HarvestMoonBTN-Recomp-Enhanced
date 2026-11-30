@@ -268,7 +268,8 @@ void stamina_glyph_seen(CPU *c);
 int ja_unpack(CPU *c);                           /* japanese.c: the Japanese disc's font (--lang ja) */
 int ja_glyph(CPU *c);
 int ja_advance(void);
-void ja_clock(uint32_t buf);
+uint32_t ja_clock(uint32_t buf, uint32_t x);
+uint32_t clock_colon_x(uint32_t x);
 void ja_macro(uint32_t str);
 void friends_glyph_seen(CPU *c);                 /* friends.c: the town's friendships page */
 uint32_t friend_title(CPU *c, uint32_t text);
