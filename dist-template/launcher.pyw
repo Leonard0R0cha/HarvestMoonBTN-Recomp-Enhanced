@@ -1629,10 +1629,44 @@ def main():
         inner.pack(fill='both', expand=True, padx=(px(d), 0), pady=(px(d), 0))
         if bg == WOOD:
             inner.grad = tk.Label(inner, bd=0, bg=WOOD, anchor='nw')
-            inner.bind('<Configure>', lambda e: inner.after_idle(shade, inner), add='+')
+            inner.bind('<Configure>', lambda e: settle(inner, lambda: shade(inner)), add='+')
             windows.append(inner)
         return outer, inner
     windows = []
+    settling = {'job': None, 'todo': {}, 'done': set()}
+
+    def settle(key, fn):
+        """fn once the window's size stops changing (80 ms after the last resize event): redoing the
+        text's line breaks and the gradients at every pixel of a resize made it slow and the letters
+        flicker. The first time for a key: now (no wrong first picture)."""
+        if key not in settling['done']:
+            settling['done'].add(key)
+            fn()
+            return
+        settling['todo'][key] = fn
+        if settling['job']:
+            root.after_cancel(settling['job'])
+        settling['job'] = root.after(80, settled)
+
+    def settled():
+        settling['job'] = None
+        todo = list(settling['todo'].items())
+        settling['todo'].clear()
+        for key, fn in todo:
+            try:
+                if key.winfo_exists():
+                    fn()
+            except tk.TclError:             # destroyed meanwhile (a page rebuilt)
+                pass
+
+    def wrap(lab, width):
+        """a label's line width, set only when it changes (each change lays its text out again), and not
+        for a few pixels: the text's new width could give its row a pixel more or less, which set its
+        line width again, back and forth for ever (the launcher stopped responding)"""
+        old = getattr(lab, 'wrapped', None)
+        if old is None or abs(old - width) >= px(4):
+            lab.wrapped = width
+            lab.configure(wraplength=width)
 
     def shade_all():
         windows[:] = [w for w in windows if w.winfo_exists()]
@@ -1751,20 +1785,25 @@ def main():
 
     def draw_header(c, w, h):
         """the site's banner, centred over its background"""
-        c.delete('art')
         tile(c, w, h)
         if P['header']:
-            c.create_image(w // 2, 0, image=P['header'], anchor='n', tags='art')
+            if not c.find_withtag('banner'):
+                c.create_image(0, 0, image=P['header'], anchor='n', tags='banner')
+            c.coords('banner', w // 2, 0)
         c.coords('langs', w - px(14), px(12))
 
     def tile(c, w, h):
-        """the site's background picture, repeated"""
-        c.delete('tile')
+        """the site's background picture, repeated; added only where the canvas grew (redoing them all
+        at each resize event was slow)"""
         im = P['tile']
-        if im:
-            for y in range(0, h, im.height()):
-                for x in range(0, w, im.width()):
-                    c.create_image(x, y, image=im, anchor='nw', tags=('tile', 'art'))
+        if not im:
+            return
+        done = c.__dict__.setdefault('tiles', set())
+        for y in range(0, h, im.height()):
+            for x in range(0, w, im.width()):
+                if (x, y) not in done:
+                    done.add((x, y))
+                    c.create_image(x, y, image=im, anchor='nw', tags='tile')
         c.tag_lower('tile')
 
     def scroll_page(parent):
@@ -1812,7 +1851,8 @@ def main():
 
     def flow(lab):
         """a label whose lines break between words at the width it is given"""
-        lab.bind('<Configure>', lambda e: lab.configure(wraplength=max(px(80), e.width - px(4))), add='+')
+        lab.bind('<Configure>', lambda e: wrap(lab, max(px(80), e.width - px(4))),
+                 add='+')
         return lab
 
     def page_head(parent, title, sub):
@@ -1926,15 +1966,16 @@ def main():
         lay = {'below': None}
 
         def fit(e):
+            width = e.width
             """the control beside the text, or under it when the text would be left too narrow"""
-            below = e.width - ctl.winfo_reqwidth() - px(12) < px(140)
+            below = width - ctl.winfo_reqwidth() - px(12) < px(140)
             if below != lay['below']:
                 lay['below'] = below
                 ctl.grid_configure(row=1 if below else 0, column=0 if below else 1, sticky='w' if below else 'e',
                                    padx=0 if below else (px(12), 0), pady=(px(4), 0) if below else 0)
-            room = e.width if below else e.width - ctl.winfo_reqwidth() - px(12)
+            room = width if below else width - ctl.winfo_reqwidth() - px(12)
             for l in labs:
-                l.configure(wraplength=max(px(80), room - px(2)))
+                wrap(l, max(px(80), room - px(2)))
         row.bind('<Configure>', fit)
         var = vars_[key]
         if kind.startswith('bool'):
@@ -2044,8 +2085,8 @@ def main():
                       anchor='w', justify='left')
         pc.pack(side='left')
         # lines break at the box's width, leaving room for the arrow
-        c.bind('<Configure>', lambda e: [first.configure(wraplength=max(px(200), e.width - px(36))),
-                                         pc.configure(wraplength=max(px(200), e.width - px(60)))])
+        c.bind('<Configure>', lambda e: [wrap(first, max(px(200), e.width - px(36))),
+                                         wrap(pc, max(px(200), e.width - px(60)))])
         if all(P['dialog']):                              # the game's blinking "more" arrow, as on the site
             arrow = tk.Label(last, image=P['dialog'][0], bg=WOOD, bd=0)
             arrow.pack(side='right', anchor='s')
@@ -2076,8 +2117,7 @@ def main():
             labs[0].pack(fill='x')
             labs[1].pack(fill='x', pady=(4, 10))
             # lines break at the card's width, whatever the window's
-            f.bind('<Configure>', lambda e, labs=labs + [r]: [l.configure(wraplength=max(px(80), e.width - px(34)))
-                                                               for l in labs])
+            f.bind('<Configure>', lambda e, labs=labs + [r]: [wrap(l, max(px(80), e.width - px(34))) for l in labs])
             if in_use:
                 tk.Label(f, text='\u2714 ' + T('in_use'), font=F['b'], bg=WOOD, fg=OK, anchor='w').pack(fill='x')
             else:
@@ -2124,8 +2164,7 @@ def main():
                     tk.Label(f, text=T(name + '_d'), font=F['s'], bg=WOOD, fg=TEXT_C, anchor='w', justify='left')]
             labs[0].pack(fill='x')
             labs[1].pack(fill='x', pady=(4, 10))
-            f.bind('<Configure>', lambda e, labs=labs: [l.configure(wraplength=max(px(80), e.width - px(34)))
-                                                        for l in labs])
+            f.bind('<Configure>', lambda e, labs=labs: [wrap(l, max(px(80), e.width - px(34))) for l in labs])
             button(f, T(name + '_btn'), cmd, accent=True, small=True).pack(anchor='w')
         ips = local_ips()
         if ips:
@@ -2164,7 +2203,7 @@ def main():
                 tk.Label(c, text=T('local_d'), font=F['s'], bg=WOOD, fg=TEXT_C, anchor='w', justify='left')]
         labs[0].pack(fill='x')
         labs[1].pack(fill='x', pady=(4, 10))
-        c.bind('<Configure>', lambda e: [l.configure(wraplength=max(px(80), e.width - px(34))) for l in labs])
+        c.bind('<Configure>', lambda e: [wrap(l, max(px(80), e.width - px(34))) for l in labs])
         button(c, T('local_btn'), lambda: play(['--p2']), accent=True, small=True).pack(anchor='w')
         tk.Frame(parent, bg=BG, height=12).pack()
         options_page(parent, 'p2')
@@ -2565,14 +2604,20 @@ def main():
         # the site's background, with the menu box and the white page on it
         main_ = tk.Canvas(body, highlightthickness=0, bg=SITE_BG)
         main_.pack(fill='both', expand=True)
-        main_.bind('<Configure>', lambda e: tile(main_, e.width, e.height))
         m, sw = px(15), px(210)
+
+        def resized(e):
+            """the background follows the window at once; the page (hundreds of widgets, laid out again at
+            every resize event: slow, the letters flickering) takes its new size once the resizing stops"""
+            tile(main_, e.width, e.height)
+            settle(holder, lambda: holder.place_configure(width=max(1, main_.winfo_width() - (3 * m + sw)),
+                                                          height=max(1, main_.winfo_height() - (2 * m + px(8)))))
+        main_.bind('<Configure>', resized)
         side_o, side = raised(main_, WOOD)
         side_o.place(x=m, y=m + px(8), width=sw)
         side.configure(padx=px(4), pady=px(4))
         holder = tk.Frame(main_, bg=BG)
-        holder.place(x=2 * m + sw, y=m + px(8), relwidth=1, width=-(3 * m + sw), relheight=1,
-                     height=-(2 * m + px(8)))
+        holder.place(x=2 * m + sw, y=m + px(8), width=1, height=1)     # its size: resized()
         pages, navs = {}, {}
         names = ('start', 'video', 'game', 'gamelang', 'mods', 'keyboard', 'controller', 'p2', 'coop', 'cheats')
         for name in names + (('build',) if SRC else ()):
