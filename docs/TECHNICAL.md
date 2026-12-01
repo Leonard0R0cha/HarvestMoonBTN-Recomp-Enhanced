@@ -67,7 +67,8 @@ holds a hash of the game files and the recompiler sources).
   everything else follows the 3D ground, which the game itself can't do (the PS1 can't scale
   rectangles). None of this changes what the game sees. More in [GRAPHICS.md](GRAPHICS.md).
   Widescreen adds hooks that widen the game's frustum side planes (8001D45C, 8001D4A4) and the
-  farm's field object range (800D9414), and tag the HUD builders (`HUD_BUILDERS`, and the
+  farm's field object range (800D9414), draw the summit's sky on past its ends (8001C18C,
+  `runtime/summit.c`), and tag the HUD builders (`HUD_BUILDERS`, and the
   sprite builder while 80024A4C calls it), whose output is squeezed back to 4:3 about the
   middle of the picture. Depth scaling takes its reference from the player's anchor (a0 =
   80128B88 at the projection hook).
@@ -170,6 +171,7 @@ same options produce identical output):
 | `--input "frame:BTN[:dur],start-end/period:BTN[:dur]"` | scripted button presses |
 | `--record FILE`, `--input @FILE` | record a play session's pad input / replay it (`record = 1` in `hmbtn.ini` records every session to `recordings/`, with `<name>_card1.mcd`, the memory card at the start, to put in `--savedir` for the replay; the header carries `fastcd` and `widescreen`, which change what the game does) |
 | `--shotstart F` | first frame for `--shots` |
+| `--loadstate N` | start from the save state `states/slotN.state` (beside the executable), loaded the first time the game's frame loop runs; the frame count jumps to the state's, so `--frames` and `--shotstart` count from there and `--input` frames are the state's too |
 | `--fuzz SEED --fuzzstart F` | random button presses from frame F |
 | `--calltest frame:addr:a0`, `--poke frame:addr:val` | call a game function / write memory at a frame |
 | `--trace`, `--tracecalls` | log dispatcher activity / every call |

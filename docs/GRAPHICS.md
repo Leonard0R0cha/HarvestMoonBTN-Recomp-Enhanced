@@ -353,6 +353,31 @@ farm's field object loop (800D93C8) draws only the tiles within 3600 units of th
 (a 19 × 19 tile square from 800D92FC, enough for 4:3). A hook where that returns (800D9414)
 widens the square like the view: 3 tiles more on each side at 16:9, 7 at 21:9.
 
+**Finding: black sky in the top corners at the summit.** At the summit of Mother's Hill (maps
+60–63, one a season, the same model) the top-right or top-left corner of the wider view was
+black, with grey bits of see-through cloud in it, depending on which way the camera looked.
+Only with widescreen; precise culling and PGXP made no difference. Nothing was culled there:
+the sky is a flat wall in the area's model (parts 85–101 of 102: 8 rows of 32 quads, about
+17,400 deep, behind the far mountains), made just long enough for the 4:3 view. Looking at
+its right end it reached x 279 of the squeezed 320 (319 unsqueezed), at its left end x 23
+(−23), and past it there was only the clear colour, under the see-through cloud ring and haze,
+which go on further. The wall is regular: its columns are 376 apart along x + z (−12,948 to
+−932), its texture repeats every 4 columns (u 0 at the left end, 126 at the right one) and its
+vertex colours change by row only. A hook at the end of the renderer's loop over the parts
+(the last pass's delay slot, 8001C18C; `runtime/summit.c`) draws the quads of each end's last
+4 columns again (a run or two of the polygons of 9 parts), moved out along the wall by 1, 2, …
+periods. A period is 748 or 752 in x and in z depending on the row (the vertices are rounded);
+moved by 752 the copies left a gap of up to 4 at each joint, which Vulkan's SSAA showed as a
+darker line in the sky, so they move 748 a period and overlap by a few units where the texture
+is the same. A copy is the part drawn by the renderer's own routine (8001C37C) with
+the GTE translation moved and the part's polygon range narrowed (both put back after), and only
+once the renderer's test (8001C1C0) finds the middle of its quads in sight; it stops at the first
+distance where no copy is. The wall goes on seamless, the picture is the same bit for bit outside
+the old holes, and with widescreen off nothing changes. The model in RAM stays as the disc has it,
+so a save state made before works the same. In 8 scripted walks around the summit no pixel of
+the clear colour is left in the upper half of the sides; with Vulkan the time is the same, and
+the CPU renderer at x4 takes 2–3% longer there, for the corners it now draws.
+
 What remains black at the sides is the edge of the map (past the town wall, beyond the
 ground at the farm exit), which a 4:3 camera never shows; the black areas stay the same with
 the side planes opened all the way. The game draws more, but it doesn't slow down: it flips

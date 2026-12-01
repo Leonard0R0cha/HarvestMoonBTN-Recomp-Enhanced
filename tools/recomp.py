@@ -401,7 +401,9 @@ def R(n):
 # 800491E0. The first two (read at 8001D45C / 8001D4A4) are the side planes, a little wider than
 # the 4:3 view, and are opened up to the wider view. The farm's field objects are drawn for the
 # tiles within 3600 units of the view's centre (800D92FC, called by the field object loop); the
-# range is widened when it returns (800D9414).
+# range is widened when it returns (800D9414). The summit of Mother's Hill's sky is a wall in the
+# area's model just long enough for 4:3: once the renderer's loop over the parts is done (its last
+# pass's delay slot, 8001C18C, v0 = 0), pieces of it are drawn again past its ends (runtime/summit.c).
 # Full-screen menus (toolbox, Start menu, memory card screens) draw a scrolling tiled background:
 # 800223D4 tiles the whole screen (24x24, x -12..344) through a callback (jalr at 80022498) that
 # builds each tile with the sprite builder. Those tiles are tagged, so the GPU knows which picture
@@ -414,6 +416,7 @@ SITE_HOOKS = {0x8001E02C: '{ int k_ = R[4] == 0x80128B88u ? (p2_drawing() ? 3 : 
               0x8001D45C: 'R[4] = (uint32_t)gte_widescreen_angle((int32_t)R[4]);',
               0x8001D4A4: 'R[4] = (uint32_t)gte_widescreen_angle((int32_t)R[4]);',
               0x800D9414: 'FIELD_RANGE(R[29] + 24u);',
+              0x8001C18C: 'if (!R[2]) summit_sky(c);',
               0x80024ABC: 'g_hud_call = 1;',
               0x80024AC0: 'g_hud_call = 0;',
               0x800CA030: 'g_held_call = 1;',

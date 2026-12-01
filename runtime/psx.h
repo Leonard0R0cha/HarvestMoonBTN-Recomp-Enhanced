@@ -328,6 +328,7 @@ typedef struct {
     int  call_frame[4]; uint32_t call_addr[4], call_a0[4];   /* testing: call guest functions at frames */
     int  fuzz_start;             /* testing: frame at which random input starts */
     int  state_test_at, state_test_frames;   /* testing: --savestate-test N:K (savestate.c) */
+    int  load_state;                         /* testing: --loadstate N, slot N loaded at the first frame (savestate.c) */
 } Config;
 enum { SCALING_SHARP_BILINEAR, SCALING_SHARP, SCALING_SMOOTH };   /* Config.scaling; 0 = default */
 extern Config g_cfg;
