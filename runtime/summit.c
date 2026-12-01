@@ -6,8 +6,11 @@
  * The wall: parts 85-101 of the model (sky only), 8 rows of 32 quads, its columns 376 apart along
  * x + z (from -12948 to -932; y 948 to 2788), its texture repeating every 4 columns (u 0 at the
  * left end, 126 at the right one) and its colours changing by row only. So it goes on seamless
- * when its last 4 columns at an end are drawn again moved out along it by whole periods (752 in x
- * and in z): the quads of those columns (in parts 93, 94, 95, 85 and 86 on the right; 101, 100,
+ * when its last 4 columns at an end are drawn again moved out along it by whole periods. A period
+ * is 748 or 752 in x and in z, by row (the vertices are rounded: the columns are 372 or 376
+ * apart); the copies move 748 a period, so they overlap the wall and each other by up to 8 along
+ * x + z, where the texture is the same, instead of leaving a gap of up to 4 (with Vulkan's SSAA,
+ * a darker line of sky at each joint). The quads of those columns (in parts 93, 94, 95, 85 and 86 on the right; 101, 100,
  * 92 and 91 on the left, a run or two of each part's polygons) are drawn moved out 1, 2, ...
  * periods, each copy once the renderer's own test (8001C1C0, the view's planes, widened for
  * widescreen) finds the middle of its quads in sight, until no copy at that distance is.
@@ -33,7 +36,7 @@
 #define WALL_LEFT (-12948)          /* x + z of the wall's ends */
 #define WALL_RIGHT (-932)
 #define COLUMN 376                  /* along x + z */
-#define PERIOD 752                  /* 4 columns, along x and along z */
+#define PERIOD 748                  /* 4 columns, along x and along z (748 or 752: the shorter) */
 #define MAX_PERIODS 8               /* the wall's length again, each way */
 #define MAX_RUNS 4
 

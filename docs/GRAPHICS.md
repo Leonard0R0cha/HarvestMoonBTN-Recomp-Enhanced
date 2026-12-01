@@ -366,11 +366,14 @@ which go on further. The wall is regular: its columns are 376 apart along x + z 
 vertex colours change by row only. A hook at the end of the renderer's loop over the parts
 (the last pass's delay slot, 8001C18C; `runtime/summit.c`) draws the quads of each end's last
 4 columns again (a run or two of the polygons of 9 parts), moved out along the wall by 1, 2, …
-periods of 752 in x and z. A copy is the part drawn by the renderer's own routine (8001C37C) with
+periods. A period is 748 or 752 in x and in z depending on the row (the vertices are rounded);
+moved by 752 the copies left a gap of up to 4 at each joint, which Vulkan's SSAA showed as a
+darker line in the sky, so they move 748 a period and overlap by a few units where the texture
+is the same. A copy is the part drawn by the renderer's own routine (8001C37C) with
 the GTE translation moved and the part's polygon range narrowed (both put back after), and only
 once the renderer's test (8001C1C0) finds the middle of its quads in sight; it stops at the first
-distance where no copy is. The wall goes on seamless, the 4:3 middle of the picture is the same
-bit for bit, and with widescreen off nothing changes. The model in RAM stays as the disc has it,
+distance where no copy is. The wall goes on seamless, the picture is the same bit for bit outside
+the old holes, and with widescreen off nothing changes. The model in RAM stays as the disc has it,
 so a save state made before works the same. In 8 scripted walks around the summit no pixel of
 the clear colour is left in the upper half of the sides; with Vulkan the time is the same, and
 the CPU renderer at x4 takes 2–3% longer there, for the corners it now draws.
