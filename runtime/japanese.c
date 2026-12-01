@@ -190,19 +190,39 @@ int ja_advance(void) {
     return GAME_JA && state > 0 ? CELL - 8 : 0;
 }
 
-/* The clock's time (GF_FARM 800FB674): [A/P][M][ ][h][h][ ][m][m] at 8 pixels a glyph, its colon apart
- * at 272. Twelve pixels a glyph do not fit in its window: in Japanese it is the time of day in 24 hours,
- * [h][h][ ][m][m], the colon at 256 (recomp.py) */
-void ja_clock(uint32_t buf) {
-    if (!GAME_JA || state <= 0) return;
+/* The clock's time (GF_FARM 800FB674): [A/P][M][ ][h][h][ ][m][m] at 8 pixels a glyph from x 232, its
+ * colon apart at 272. Twelve pixels a glyph do not fit in its window: in Japanese it is the time of day in
+ * 24 hours, [h][h][ ][m][m], the colon at 256 (recomp.py). With clock24 in the other languages it is the
+ * same in the USA font, [h][h][ ][m][m] from 244 (the middle of the window), the colon at 260 */
+#define CLOCK24 (!GAME_JA && g_cfg.clock24)
+uint32_t ja_clock(uint32_t buf, uint32_t x) {
+    int ja = GAME_JA && state > 0;
+    if (!ja && !CLOCK24) return x;
     uint16_t t[9];
     for (int i = 0; i < 9; i++) t[i] = ram_r16(buf + 2u * (uint32_t)i);
-    if (t[8] != 0xFFFF) return;
-    int h = (t[4] >= 187 && t[4] < 197 ? t[4] - 187 : 0) + (t[3] >= 187 && t[3] < 197 ? 10 * (t[3] - 187) : 0);
-    if (t[0] == 161 + 15) h += 12;          /* P */
-    uint16_t out[6] = { h >= 10 ? (uint16_t)(187 + h / 10) : 0x0FFD, (uint16_t)(187 + h % 10), 0x0FFD,
-                        t[6], t[7], 0xFFFF };
+    if (t[8] != 0xFFFF) return x;
+    uint16_t out[6];
+    if (ja) {
+        int h = (t[4] >= 187 && t[4] < 197 ? t[4] - 187 : 0) + (t[3] >= 187 && t[3] < 197 ? 10 * (t[3] - 187) : 0);
+        if (t[0] == 161 + 15) h += 12;      /* P */
+        out[0] = h >= 10 ? (uint16_t)(187 + h / 10) : 0x0FFD;
+        out[1] = (uint16_t)(187 + h % 10);
+    } else {
+        int h = (int16_t)ram_r16(0x80070CF8u);  /* the hour, 0-23 (800FB6DC: 17600(0x8006C838)) */
+        if (h < 0 || h > 23) return x;
+        out[0] = (uint16_t)(0x40 + h / 10);
+        out[1] = (uint16_t)(0x40 + h % 10);
+        x = 244;
+    }
+    out[2] = 0x0FFD; out[3] = t[6]; out[4] = t[7]; out[5] = 0xFFFF;
     for (int i = 0; i < 6; i++) ram_w16(buf + 2u * (uint32_t)i, out[i]);
+    return x;
+}
+
+/* the clock's colon (800FB8AC, 272) */
+uint32_t clock_colon_x(uint32_t x) {
+    if (ja_advance()) return 256;
+    return CLOCK24 ? 260 : x;
 }
 
 /* A text the game's text puts in by number ({4000}-{4009}: 80018EE4, the text at v0) that is a number in
