@@ -20,7 +20,8 @@
  *
  * --savestate-test N:K (testing): saves at frame N (to states/test.state), runs K frames and keeps
  * everything, loads the state from the file, runs the same K frames again (with the same --input)
- * and compares: exit code 0 when all of it came out the same. */
+ * and compares: exit code 0 when all of it came out the same. --loadstate N (testing) starts the game
+ * from states/slotN.state: loaded the first time the hook runs. */
 #include "psx.h"
 #include "gpu.h"
 #include "overlay.h"
@@ -290,6 +291,12 @@ void savestate_point(CPU *c) {
     (void)c;
     if (g_machine || g_view2_run || g_machine_probe || g_in_exception) return;
     if (g_cfg.state_test_at) { test_step(); return; }
+    if (g_cfg.load_state > 0) {         /* --loadstate N: the first time here (the title's frames) */
+        int s = g_cfg.load_state - 1;
+        g_cfg.load_state = 0;
+        savestate_request(1, s);
+        if (want < 0) fatal("--loadstate: states/slot%d.state can't be loaded here (%d)", s + 1, status);
+    }
     if (want < 0) return;
     if (want_load) {
         unsnap(buf);

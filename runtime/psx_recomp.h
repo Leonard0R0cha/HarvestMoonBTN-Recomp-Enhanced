@@ -342,6 +342,7 @@ void gh_floor_paint(CPU *c);
 void gh_model(CPU *c);
 void gh_card_save(void);
 void gh_card_load(void);
+void summit_sky(CPU *c);                         /* widescreen: the summit's sky past its ends */
 void build_offer(CPU *c);                        /* buildorder.c: the carpenter's building order */
 void build_text_loaded(void);
 void build_menu_answered(uint32_t line);
