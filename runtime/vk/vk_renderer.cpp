@@ -2287,6 +2287,11 @@ extern "C" void vkr_present(int win, int slot, const uint32_t *px, int w, int h,
 	if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
 		s.stale = true;
 	s.frame ^= 1;
+	/* only the windows on Vulkan (the CPU renderer with a CRT filter): nothing else ends the frame
+	 * (vkr_vblank does for parallel-psx), and what this one made (the CPU's picture as an image every
+	 * frame, the CRT and overlay passes) was never freed: about 385 MB a second at upscale 4 */
+	if (!g_vk && win == 0)
+		device->next_frame_context();
 	s.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 	if (++s.n == 120)
 	{
@@ -2300,4 +2305,14 @@ extern "C" void vkr_present(int win, int slot, const uint32_t *px, int w, int h,
 		s.ms = 0;
 		s.n = 0;
 	}
+}
+
+extern "C" void vkr_paused_frame(void)
+{
+	if (!g_vk)
+		return;             /* (vkr_present ends the frames then) */
+	for (Renderer *r : renderers)
+		if (r)
+			r->flush();
+	device->next_frame_context();
 }

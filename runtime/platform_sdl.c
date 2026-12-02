@@ -1530,6 +1530,9 @@ static void overlay_pause(int w, int h, int wide) {
         overlay_frame(ww, wh, (float)(t - last) / (float)f);
         last = t;
         present(w, h, wide, false);
+#ifdef HMBTN_VULKAN
+        if (vkp) vkr_paused_frame();    /* no VBlank meanwhile: nothing else frees each picture's buffers */
+#endif
         SDL_Delay(5);
     }
     if (audio_ok) SDL_PauseAudioDevice(audio, 0);
