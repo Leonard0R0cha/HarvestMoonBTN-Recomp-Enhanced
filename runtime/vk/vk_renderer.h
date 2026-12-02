@@ -61,6 +61,8 @@ void vkr_overlay(int win, const VkHdPiece *p, int n);
  * params: its n parameters (crt_params.h); smooth: the shader sees the upscaled picture averaged to
  * the console's size (smooth 3D edges), else one sample per console pixel (its jagged edges) */
 void vkr_crt(int mode, const float *params, int n, int smooth);
+/* the game paused (the overlay): frees what its window's pictures used, as a VBlank does (else that grew) */
+void vkr_paused_frame(void);
 /* 0: the game's renderer, 1: the one in-between pictures are redrawn into (2, 3: their tags; 4 ..
  * 7: the same for the second view's GPU, gpu_view2.c); the calls above go to it */
 void vkr_target(int k);
