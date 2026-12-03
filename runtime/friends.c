@@ -44,8 +44,9 @@
 #define NOTHING 0x80011270u         /* jr ra */
 #define PAD_UP 0x1000u
 #define PAD_DOWN 0x4000u
-#define HEART_FULL 0x80
-#define HEART_EMPTY 0x81
+#define GAME_JA (g_game_lang == 5)
+#define HEART_FULL (GAME_JA ? 218 : 0x80)   /* the Japanese font's hearts are 218 / 219 */
+#define HEART_EMPTY (GAME_JA ? 219 : 0x81)
 #define GLYPH_SIZE 28
 /* the texts are written where the game keeps nothing (zero in every state seen: 8009BC90-8009CBF0,
  * after the bigger greenhouse's rows) and what was there is put back after each is drawn; the
@@ -68,15 +69,19 @@
 #define PORTRAIT_BUF 0x800A5000u    /* zero in every state seen (800A4070-800B5D60) */
 #define GP_PORTRAIT 492u            /* the portrait the conversations have loaded (halfword) */
 
-/* the person's number, name and first portrait (the conversations' numbering) */
-static const struct { uint8_t id; const char *name; uint16_t face; } people[] = {
-    { 3, "Karen", 11 }, { 7, "Ann", 37 }, { 9, "Elli", 53 }, { 14, "Mary", 84 }, { 20, "Popuri", 121 },
-    { 1, "Jeff", 0 }, { 2, "Sasha", 6 }, { 4, "Saibara", 19 }, { 5, "Gray", 24 }, { 6, "Doug", 32 },
-    { 8, "Doctor", 46 }, { 10, "Carter", 62 }, { 11, "Cliff", 67 }, { 12, "Basil", 74 }, { 13, "Anna", 79 },
-    { 15, "Barley", 94 }, { 16, "May", 99 }, { 17, "Thomas", 104 }, { 18, "Lillia", 109 }, { 19, "Rick", 114 },
-    { 21, "Duke", 130 }, { 22, "Manna", 136 }, { 23, "Ellen", 141 }, { 24, "Gotz", 146 }, { 25, "Kai", 152 },
-    { 26, "Zack", 159 }, { 28, "Harris", 169 }, { 29, "Kano", 174 }, { 31, "Louis", 185 }, { 32, "Greg", 190 },
-    { 34, "Stu", 200 }, { 35, "Won", 247 },
+/* the person's number, name, Japanese name (the Japanese game's own: its picture book of the town's
+ * people) and first portrait (the conversations' numbering) */
+static const struct { uint8_t id; const char *name, *ja; uint16_t face; } people[] = {
+    { 3, "Karen", "カレン", 11 }, { 7, "Ann", "ラン", 37 }, { 9, "Elli", "エリィ", 53 }, { 14, "Mary", "マリー", 84 },
+    { 20, "Popuri", "ポプリ", 121 }, { 1, "Jeff", "ジェフ", 0 }, { 2, "Sasha", "サーシャ", 6 },
+    { 4, "Saibara", "サイバラ", 19 }, { 5, "Gray", "グレイ", 24 }, { 6, "Doug", "ダッド", 32 },
+    { 8, "Doctor", "ドクター", 46 }, { 10, "Carter", "カーター", 62 }, { 11, "Cliff", "クリフ", 67 },
+    { 12, "Basil", "バジル", 74 }, { 13, "Anna", "アンナ", 79 }, { 15, "Barley", "ムギ", 94 }, { 16, "May", "メイ", 99 },
+    { 17, "Thomas", "トーマス", 104 }, { 18, "Lillia", "リリア", 109 }, { 19, "Rick", "リック", 114 },
+    { 21, "Duke", "デューク", 130 }, { 22, "Manna", "マナ", 136 }, { 23, "Ellen", "エレン", 141 },
+    { 24, "Gotz", "ゴッツ", 146 }, { 25, "Kai", "カイ", 152 }, { 26, "Zack", "ザク", 159 }, { 28, "Harris", "ハリス", 169 },
+    { 29, "Kano", "カノー", 174 }, { 31, "Louis", "チュウ", 185 }, { 32, "Greg", "グレッグ", 190 },
+    { 34, "Stu", "ユウ", 200 }, { 35, "Won", "ホァン", 247 },
 };
 #define PEOPLE_N ((int)(sizeof people / sizeof *people))
 #define GIRLS 5                     /* the first five: their hearts are the love's colour */
@@ -129,8 +134,16 @@ static const char *word(int i) {
     static const char *const pt[] = { "Amizades da cidade", "Falou", "Presente", "Doutor", "de" };
     static const char *const id[] = { "Pertemanan", "Bicara", "Hadiah", "Dokter", "dari" };
     static const char *const es[] = { "Amistades", "Habló", "Regalo", "Doctor", "de" };
-    return GAME_PT ? pt[i] : g_game_lang == 2 ? id[i] : g_game_lang == 4 ? es[i] : en[i];
+    static const char *const ja[] = { "友好度", "会話", "プレゼント", "ドクター", "／" };
+    return GAME_PT ? pt[i] : g_game_lang == 2 ? id[i] : g_game_lang == 4 ? es[i] : GAME_JA ? ja[i] : en[i];
 }
+
+static const char *name_of(int who) {
+    return GAME_JA ? people[who].ja : people[who].id == 8 ? word(3) : people[who].name;
+}
+
+/* the hearts' step: the Japanese ones are 11 pixels wide */
+#define HEART_STEP (GAME_JA ? 10 : 9)
 
 /* The menu's title is the farm's name, a space and "Farm" (800FB908, from 800535C6). The Portuguese
  * patch turned that "Farm" into four spaces and put nothing before the name, so here it reads
@@ -286,16 +299,15 @@ static void hearts_of(int who, int *hearts, uint32_t *pal, uint32_t *rgb) {
 }
 
 static void row(CPU *c, uint32_t ot, uint32_t buf, int who, int y) {
-    const char *name = people[who].id == 8 ? word(3) : people[who].name;
-    text(c, ot, buf, name, LIST_X, y);
+    text(c, ot, buf, name_of(who), LIST_X, y);
     int hearts;
     uint32_t pal, rgb;
     hearts_of(who, &hearts, &pal, &rgb);
     if (glyph_known) {
         uint32_t p = call4(c, ALLOC_AT, 10 * GLYPH_SIZE, 0, 0, 0);
         for (int i = 0; i < 10; i++)
-            p = i < hearts ? glyph(c, ot, p, HEART_FULL, HEARTS_X + i * 9, y, pal, rgb)
-                           : glyph(c, ot, p, HEART_EMPTY, HEARTS_X + i * 9, y, PAL_INK, RGB(128, 128, 128));
+            p = i < hearts ? glyph(c, ot, p, HEART_FULL, HEARTS_X + i * HEART_STEP, y, pal, rgb)
+                           : glyph(c, ot, p, HEART_EMPTY, HEARTS_X + i * HEART_STEP, y, PAL_INK, RGB(128, 128, 128));
     }
 }
 
@@ -377,7 +389,7 @@ uint32_t friend_page(CPU *c, uint32_t routine) {
         row(c, ot, buf, top[s] + i, LIST_Y + ROW_H * i);
     }
     c->r[29] = fsp;
-    tile(c, base + 100, LIST_X - 6, LIST_Y + ROW_H * (sel[s] - top[s]) - 1, HEARTS_X + 90 - LIST_X + 10, ROW_H,
+    tile(c, base + 100, LIST_X - 6, LIST_Y + ROW_H * (sel[s] - top[s]) - 1, HEARTS_X + 10 * HEART_STEP - LIST_X + 10, ROW_H,
          RGB(232, 196, 136));
     int who = sel[s];
     c->r[29] = fsp;
@@ -393,7 +405,7 @@ uint32_t friend_page(CPU *c, uint32_t routine) {
     snprintf(line, sizeof line, "%s %s", word(2), today & 0x200 ? "+" : "-");
     c->r[29] = fsp;
     text(c, ot, buf, line, PANEL_X, PORTRAIT_Y + 100);
-    snprintf(line, sizeof line, "%d %s %d", who + 1, word(4), PEOPLE_N);
+    snprintf(line, sizeof line, GAME_JA ? "%d%s%d" : "%d %s %d", who + 1, word(4), PEOPLE_N);
     c->r[29] = fsp;
     text(c, ot, buf, line, PANEL_X, LIST_Y + ROW_H * (ROWS - 1));
     memcpy(c->r, regs, sizeof regs);
@@ -426,6 +438,7 @@ uint32_t friend_page(CPU *c, uint32_t routine) {
 #define MARK_DY (-5)
 
 static const char *const sprite_names[] = { "Chef", "Nappy", "Hoggy", "Timid", "Aqua", "Bold", "Staid" };
+static const char *const sprite_names_ja[] = { "シェフネン", "ナッピー", "グリーディ", "ティミット", "アクア", "ボルドー", "チョッカク" };
 
 /* who has a birthday on day d (0-29) of season s: their names, at most max */
 static int born_on(int s, int d, const char **names, int max) {
@@ -433,11 +446,11 @@ static int born_on(int s, int d, const char **names, int max) {
     for (int i = 0; i < PEOPLE_N && n < max; i++) {
         uint32_t rec = PEOPLE + people[i].id * PERSON_SIZE;
         if ((int16_t)MEM_R16(rec + 36) == s && (int16_t)MEM_R16(rec + 38) == d)
-            names[n++] = people[i].id == 8 ? word(3) : people[i].name;
+            names[n++] = name_of(i);
     }
     for (int i = 0; i < 7 && n < max; i++) {
         uint32_t rec = SPRITES + (uint32_t)i * SPRITE_SIZE;
-        if ((int16_t)MEM_R16(rec + 196) == s && (int16_t)MEM_R16(rec + 198) == d) names[n++] = sprite_names[i];
+        if ((int16_t)MEM_R16(rec + 196) == s && (int16_t)MEM_R16(rec + 198) == d) names[n++] = GAME_JA ? sprite_names_ja[i] : sprite_names[i];
     }
     return n;
 }
@@ -520,6 +533,7 @@ void birthday_text_loaded(void) {
         else if (g_game_lang == 2) snprintf(line, sizeof line, "Ulang tahun %s", name);
         else if (g_game_lang == 3) snprintf(line, sizeof line, "%s hat Geburtstag", name);
         else if (g_game_lang == 4) snprintf(line, sizeof line, "Cumpleaños de %s", name);
+        else if (GAME_JA) snprintf(line, sizeof line, "%sのたんじょうび", name);
         else snprintf(line, sizeof line, "%s's birthday", name);
         if (i) at = put_bday(at, "\n");
         at = put_bday(at, line);

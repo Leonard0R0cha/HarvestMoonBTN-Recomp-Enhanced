@@ -274,6 +274,7 @@ int ja_advance(void);
 uint32_t ja_clock(uint32_t buf, uint32_t x);
 uint32_t clock_colon_x(uint32_t x);
 void ja_macro(uint32_t str);
+void ja_page_title(CPU *c);                      /* japanese.c: the shipments and income pages' titles */
 void friends_glyph_seen(CPU *c);                 /* friends.c: the town's friendships page */
 uint32_t friend_title(CPU *c, uint32_t text);
 void friend_title_drawn(void);
