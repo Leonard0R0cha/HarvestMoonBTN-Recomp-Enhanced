@@ -3,6 +3,7 @@
 #ifndef TEXT_PT_H
 #define TEXT_PT_H
 #include <stdint.h>
+#include <string.h>
 
 extern const int g_game_lang;
 
@@ -34,6 +35,27 @@ static inline int ja_ascii(char ch) {
     }
 }
 
+/* *s at a kana or one of a few kanji (UTF-8, three bytes) in the Japanese font: its code, *s moved to the
+ * sequence's last byte (a space for one it hasn't). The kana are the font's first codes, in the order of
+ * tools/transplant.py's JA_KANA */
+static inline int ja_kana(const char **s) {
+    static const char kana[] =
+        "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれ"
+        "ろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽぁぃぅぇぉゃゅょっアイウエ"
+        "オカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン"
+        "ガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポヴァィゥェォャュョッ";
+    static const struct { char utf8[4]; uint16_t code; } more[] = {
+        { "ー", 199 }, { "／", 215 }, { "友", 642 }, { "好", 676 }, { "度", 545 }, { "会", 276 }, { "話", 673 },
+    };
+    const char *p = *s;
+    *s += 2;
+    for (unsigned i = 0; i + 3 <= sizeof kana - 1; i += 3)
+        if (!memcmp(p, kana + i, 3)) return (int)(i / 3);
+    for (unsigned i = 0; i < sizeof more / sizeof *more; i++)
+        if (!memcmp(p, more[i].utf8, 3)) return more[i].code;
+    return 0x0FFD;
+}
+
 /* a digit's glyph */
 static inline uint16_t game_digit(int d) {
     return (uint16_t)(g_game_lang == 5 ? 187 + d : 0x40 + d);
@@ -42,7 +64,7 @@ static inline uint16_t game_digit(int d) {
 /* *s at a UTF-8 accented letter: its glyph, *s moved to the sequence's last byte; else -1 (in Japanese:
  * the glyph of every letter, digit and sign it has) */
 static inline int pt_glyph(const char **s) {
-    if (g_game_lang == 5) return ja_ascii(**s);
+    if (g_game_lang == 5) return ((uint8_t)**s & 0xF0) == 0xE0 ? ja_kana(s) : ja_ascii(**s);
     if (g_game_lang == 4) return es_glyph(s);
     static const struct { uint8_t utf8; uint16_t glyph; } letters[] = {
         { 0x82, 0x1A }, { 0x83, 0x1C }, { 0x95, 0x1D },                          /* Â Ã Õ */

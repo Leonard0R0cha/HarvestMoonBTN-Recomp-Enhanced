@@ -169,7 +169,7 @@ static const uint16_t clut_xy[6][2] = {
 
 int ja_glyph(CPU *c) {
     if (busy || !GAME_JA || state <= 0) return 0;
-    uint32_t pkt = c->r[5], code = c->r[6] & 0xFFF, pal = ram_r32(c->r[29] + 32);
+    uint32_t pkt = c->r[5], code = c->r[6] & 0xFFF, pal = MEM_R32(c->r[29] + 32);   /* the stack may be the scratchpad */
     if (pal >= 6) pal = 0;
     busy = 1;
     call_addr(c, 0x80019070u);
@@ -238,4 +238,22 @@ void ja_macro(uint32_t str) {
     }
     if (n == 0 || n == 8) return;
     for (int i = 0; i < n; i++) ram_w16(str + 2u * (uint32_t)i, (uint16_t)(187 + ram_r16(str + 2u * (uint32_t)i) - 0x40));
+}
+
+/* The START menu's shipments and income pages (GF_FARM 800FC998 / 800FD5E8) draw their title at 186,20 /
+ * 178,20: in the USA game two lines ("Amount / shipped"), beside the farm's name. The Japanese titles
+ * (出荷数, 収支報告) are one line of 12-pixel glyphs, and there they went up and over the end of "<name> 牧場".
+ * On the farm's name's line (y 26) and ending where the other pages' end (鶏一覧 from 210: x 258).
+ * c: at the text's call, a1 the title */
+void ja_page_title(CPU *c) {
+    if (!GAME_JA || state <= 0) return;
+    int n = 0, last = 0;
+    for (; n < 16; n++) {
+        uint16_t w = ram_r16(c->r[5] + 2u * (uint32_t)n);
+        if (w == 0xFFFF) break;
+        if (w == 0xFFFE) return;                    /* two lines: as it is */
+        if (w != 0x0FFD) last = n + 1;
+    }
+    c->r[6] = (uint32_t)(258 - CELL * last);
+    c->r[7] = 26;
 }

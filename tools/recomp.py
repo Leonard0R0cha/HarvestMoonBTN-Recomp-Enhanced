@@ -742,6 +742,9 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800FB7C8] = 'if (ja_advance()) R[2] = 161 + 12;'
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8B4] = 'if (ja_advance()) R[2] = 206;'           # ... and its colon
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB840] = 'R[30] = ja_clock(R[22] - 24568u, R[30]);'  # the time in 24 hours (and clock24)
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8AC] = 'R[6] = clock_colon_x(R[6]);'             # the colon's x
+# The shipments and income pages' titles (a1 just set; runtime/japanese.c) on the farm name's line in Japanese
+MODULE_SITE_HOOKS['GF_FARM'][0x800FC9F8] = 'ja_page_title(c);'
+MODULE_SITE_HOOKS['GF_FARM'][0x800FD630] = 'ja_page_title(c);'
 # Marks over the animals (animalmarks, runtime/marks.c; site hooks run after their instruction):
 # after each animal's sprite (800CFE40 / 800D0198 with s0 the record), the first instruction past
 # the call's delay slot
