@@ -330,42 +330,54 @@ uint32_t sprite_spot_z(uint32_t z, uint32_t actor) {
 
 /* The stamina and tiredness under the clock (staminabar): the game never shows them. Every window
  * goes through 80014FAC (a0 the ordering table's entry, a1-a3 x / y / width, the height and the
- * colours on the stack from +16); the clock is the one at 230,18, 74x28, with two rows of text
- * (the glyph routine 80019070: a0 the entry before the window's, a1 where the primitive goes, a2 the
- * letter, a3 x, then y, r, g, b, the palette and semi-transparency (+36: GP0 66h instead of 64h; the
- * clock turns it on and off every 5 minutes, so it is never copied) on the stack; it returns where
- * the next goes). When the
- * clock opens, a window of the same size opens under it with the game's own routines: a row for the
- * stamina (S, a bar of what is left of the most, the number) and one for the tiredness (F, of 100).
- * The primitives come from the game's allocator (80011F5C, the size in a0). In the second window
- * (p2view.c) the numbers are farmer 2's. */
+ * colours on the stack from +16); the clock's is the one at 230,18, 74x28, inside the frame 800136D4
+ * draws at 228,16, 78x32 (lines: light on the top and left, tan on the bottom and right). When the
+ * mod is on, that frame is drawn STAMINA_H taller (clock_window), so the clock and the stamina are one
+ * window (800136D4 builds the window inside its frame itself, through 80014FAC, which gets its height
+ * back: stamina_window): under the clock's, a divider (tan over light, where the frame's bottom was) and a window of
+ * the game's own gradient with a row for the stamina (S, a bar of what is left of the most, the
+ * number) and one for the tiredness (F, of 100), in 3x5 pixel letters of the port's own (the game's
+ * font is 8x12 and has no smaller one). The stamina bar goes green, yellow, red as it runs out; the
+ * tiredness bar is orange, red from 50 (and its F too). Untextured tiles only: sharp at any upscale.
+ * The primitives come from the game's allocator (80011F5C, the size in a0). glyph_known: a glyph
+ * of the game's was drawn (the HUD is up). In the second window (p2view.c) the numbers are farmer 2's. */
 #define CLOCK_X 230
 #define CLOCK_Y 18
 #define CLOCK_W 74
 #define CLOCK_H 28
+#define FRAME_X 228                     /* the clock's frame (800136D4) */
+#define FRAME_Y 16
+#define FRAME_W 78
+#define FRAME_H 32
+#define STAMINA_H 17                    /* added under the clock: divider 2, window 15 */
 #define WINDOW_AT 0x80014FACu
-#define GLYPH_AT 0x80019070u
 #define ALLOC_AT 0x80011F5Cu
 #define PLAYER_STAMINA 0x80071A12u      /* what is left, the most, the tiredness (halfwords) */
-#define LETTER(c) (g_game_lang == 5 ? 161 + (c) - 'A' : (c) - 'A')   /* the font: A-Z from 0, a-z 0x20, 0-9 0x40 */
-#define DIGIT(d) game_digit(d)
 #define RGB(r, g, b) ((uint32_t)(b) << 16 | (uint32_t)(g) << 8 | (uint32_t)(r))
-#define BAR_X (CLOCK_X + 12)
-#define BAR_W 28
-#define BAR_H 6
+#define INK RGB(33, 33, 16)             /* the clock's letters */
+#define TRACK RGB(40, 32, 24)
+#define GREEN RGB(72, 200, 80)
+#define YELLOW RGB(240, 200, 40)
+#define ORANGE RGB(232, 104, 48)
+#define RED RGB(224, 56, 40)
+#define LABEL_X (FRAME_X + 5)
+#define BAR_X (FRAME_X + 11)
+#define BAR_W 44
+#define NUM_RIGHT (FRAME_X + 71)        /* the numbers' last column */
+#define PRIMS 100                       /* tiles: 8 letters of at most 10 runs, the bars, the divider */
 
-static uint32_t glyph_args[6];          /* the last glyph's stack arguments (+16 to +36) */
 static int fade_now;                    /* the clock is see-through this frame */
 static int glyph_known, stamina_drawing, others_drawing;
 
-/* the port's own letters (friends.c: the hearts) are not the game's: their colours stay theirs */
+/* the port's own letters (friends.c: the hearts) are not the game's */
 void stamina_glyph_others(int on) { others_drawing = on; }
 
 void stamina_glyph_seen(CPU *c) {
-    if (stamina_drawing || others_drawing) return;
-    for (int i = 0; i < 6; i++) glyph_args[i] = MEM_R32(c->r[29] + 16 + (uint32_t)i * 4);
-    glyph_known = 1;
+    (void)c;
+    if (!stamina_drawing && !others_drawing) glyph_known = 1;
 }
+
+static int stamina_on(void) { return g_cfg.staminabar && glyph_known; }
 
 static uint32_t call4(CPU *c, uint32_t at, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3) {
     c->r[4] = a0;
@@ -374,14 +386,6 @@ static uint32_t call4(CPU *c, uint32_t at, uint32_t a0, uint32_t a1, uint32_t a2
     c->r[7] = a3;
     call_addr(c, at);
     return c->r[2];
-}
-
-static uint32_t glyph(CPU *c, uint32_t ot, uint32_t p, int letter, int x, int y) {
-    uint32_t sp = c->r[29];
-    MEM_W32(sp + 16, (uint32_t)y);
-    for (int i = 1; i < 5; i++) MEM_W32(sp + 16 + (uint32_t)i * 4, glyph_args[i]);
-    MEM_W32(sp + 36, (uint32_t)fade_now);    /* +36 non-zero: a semi-transparent letter (the clock's blinks every 5 minutes) */
-    return call4(c, GLYPH_AT, ot, p, (uint32_t)letter, (uint32_t)x);
 }
 
 /* an untextured rectangle (GP0 60h) at p, put first in the table's entry ot (drawn before what is
@@ -397,18 +401,40 @@ static uint32_t tile(uint32_t ot, uint32_t p, int x, int y, int w, int h, uint32
     return p + 16;
 }
 
-static uint32_t stamina_row(CPU *c, uint32_t ot, uint32_t p, int y, int letter, int value, int most, uint32_t rgb) {
-    p = glyph(c, ot, p, letter, CLOCK_X + 2, y);
+/* 3x5 letters, a row a 3-bit group from the top (bit 2 the left column): 0-9, S, F */
+static const uint16_t PIX[12] = {
+    075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717, 074717, 074644 };
+#define PIX_S 10
+#define PIX_F 11
+
+/* one letter at x, y: a tile for each run of a row */
+static uint32_t pix(uint32_t ot, uint32_t p, int ch, int x, int y, uint32_t rgb) {
+    for (int j = 0; j < 5; j++) {
+        int row = PIX[ch] >> (3 * (4 - j)) & 7;
+        for (int i = 0; i < 3; ) {
+            if (!(row & 4 >> i)) { i++; continue; }
+            int k = i;
+            while (k < 3 && row & 4 >> k) k++;
+            p = tile(ot, p, x + i, y + j, k - i, 1, rgb);
+            i = k;
+        }
+    }
+    return p;
+}
+
+static uint32_t stamina_row(uint32_t ot, uint32_t p, int y, int label, uint32_t label_rgb, int value, int most,
+                            uint32_t rgb) {
+    p = pix(ot, p, label, LABEL_X, y, label_rgb);
     if (value < 0) value = 0;
     if (value > 999) value = 999;
     int fill = most > 0 ? (value > most ? BAR_W : value * BAR_W / most) : 0;
-    if (fill) p = tile(ot, p, BAR_X, y + 4, fill, BAR_H, rgb);          /* first: drawn last */
-    p = tile(ot, p, BAR_X, y + 4, BAR_W, BAR_H, RGB(40, 32, 24));
-    int x = BAR_X + BAR_W + 4 + 16;
+    if (fill) p = tile(ot, p, BAR_X, y + 1, fill, 3, rgb);              /* first: drawn last */
+    p = tile(ot, p, BAR_X, y + 1, BAR_W, 3, TRACK);
+    int x = NUM_RIGHT - 2;
     do {
-        p = glyph(c, ot, p, DIGIT(value % 10), x, y);
+        p = pix(ot, p, value % 10, x, y, INK);
         value /= 10;
-        x -= g_game_lang == 5 ? 10 : 8;       /* the Japanese digits are 10 pixels wide */
+        x -= 4;
     } while (value);
     return p;
 }
@@ -455,7 +481,7 @@ void hud_fade(CPU *c, uint32_t flag) {
 
 void clock_begin(CPU *c) {
     (void)c;
-    int f = fade_slot(), bottom = CLOCK_Y + CLOCK_H + (g_cfg.staminabar && glyph_known ? 2 + CLOCK_H : 0);
+    int f = fade_slot(), bottom = FRAME_Y + FRAME_H + (stamina_on() ? STAMINA_H : 0);
     g_clock_draw = 1;
     clock_ot = 0;
     if (fade_at[f].seen && fade_at[f].x0 < CLOCK_X + CLOCK_W + 8 && fade_at[f].x1 > CLOCK_X - 8
@@ -467,18 +493,23 @@ void clock_begin(CPU *c) {
     fade_at[f].seen = 0;
 }
 
+/* the clock's frame (800136D4, its height on the stack at +16, 80022580's own): taller for the stamina */
 void clock_window(CPU *c) {
-    if (g_clock_draw)
-        clock_ot = c->r[4];
+    if (!g_clock_draw)
+        return;
+    clock_ot = c->r[4];
+    uint32_t sp = c->r[29];
+    if (stamina_on() && (int16_t)c->r[5] == FRAME_X && (int16_t)c->r[6] == FRAME_Y && (int16_t)c->r[7] == FRAME_W
+        && (int16_t)MEM_R16(sp + 16) == FRAME_H)
+        MEM_W16(sp + 16, FRAME_H + STAMINA_H);
 }
 
 void stamina_window(CPU *c) {
     uint32_t sp = c->r[29];
     if (stamina_drawing || (int16_t)c->r[5] != CLOCK_X || (int16_t)c->r[6] != CLOCK_Y
-        || (int16_t)c->r[7] != CLOCK_W || (int16_t)MEM_R32(sp + 16) != CLOCK_H)
+        || (int16_t)c->r[7] != CLOCK_W || (int16_t)MEM_R32(sp + 16) != CLOCK_H + STAMINA_H)
         return;
-    if (!g_cfg.staminabar || !glyph_known)
-        return;
+    MEM_W32(sp + 16, CLOCK_H);          /* the clock's own window keeps its height (and gradient) */
     fade_now = g_clock_draw && fade_at[fade_slot()].on;
     int16_t now, most, tired;
     if (!g_view2_run || !p2_stamina(&now, &most, &tired)) {
@@ -489,15 +520,20 @@ void stamina_window(CPU *c) {
     uint32_t regs[32], hi = c->hi, lo = c->lo, ot = c->r[4];
     memcpy(regs, c->r, sizeof regs);
     stamina_drawing = 1;
-    uint32_t fsp = sp - 0x80, y = CLOCK_Y + CLOCK_H + 2;
+    int div = FRAME_Y + FRAME_H - 2, y = div + 2, h = STAMINA_H - 2;     /* the divider where the frame's bottom was */
+    uint32_t fsp = sp - 0x80;
     for (uint32_t i = 0; i < 6; i++) MEM_W32(fsp + 16 + i * 4, MEM_R32(sp + 16 + i * 4));   /* the clock's colours */
+    MEM_W32(fsp + 16, (uint32_t)h);
     c->r[29] = fsp;
-    call4(c, WINDOW_AT, ot, CLOCK_X, y, CLOCK_W);
+    call4(c, WINDOW_AT, ot, CLOCK_X, (uint32_t)y, CLOCK_W);
     c->r[29] = fsp;
-    uint32_t p = call4(c, ALLOC_AT, 8 * 28 + 4 * 16, 0, 0, 0);
-    c->r[29] = fsp;
-    p = stamina_row(c, ot - 4, p, (int)y + 1, LETTER('S'), now, most, RGB(72, 200, 80));
-    stamina_row(c, ot - 4, p, (int)y + 15, LETTER('F'), tired, 100, RGB(232, 104, 48));
+    uint32_t p = call4(c, ALLOC_AT, 16 * PRIMS, 0, 0, 0);
+    p = tile(ot - 4, p, CLOCK_X, div, CLOCK_W, 1, RGB(189, 140, 66));
+    p = tile(ot - 4, p, CLOCK_X, div + 1, CLOCK_W, 1, RGB(255, 239, 214));
+    int row = y + (h - 11) / 2;                 /* two rows of 5 and a gap of 1, centred */
+    int s = most > 0 ? now * 100 / most : 0;
+    p = stamina_row(ot - 4, p, row, PIX_S, INK, now, most, s > 50 ? GREEN : s > 25 ? YELLOW : RED);
+    stamina_row(ot - 4, p, row + 6, PIX_F, tired >= 50 ? RED : INK, tired, 100, tired >= 50 ? RED : ORANGE);
     stamina_drawing = 0;
     fade_now = 0;
     memcpy(c->r, regs, sizeof regs);
