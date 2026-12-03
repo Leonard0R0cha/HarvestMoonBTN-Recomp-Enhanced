@@ -6,12 +6,14 @@
  *   gpu_test.exe [vram.bmp] [display.bmp]
  */
 #include "../gpu.h"
+#include "../psx_recomp.h"     /* SPRITE_BEGIN */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static int g_fail, g_pass;
+int g_clock_draw;               /* fixes.c's, for HUD_BEGIN */
 
 #define CHECK(cond, ...)                                              \
     do {                                                              \
@@ -1168,6 +1170,18 @@ static void test_pgxp_sprite(void)
     gpu_sprite_begin(101, 60);
     CHECK(!g_sprite_on, "balloon: not beside it");
     g_above_call = 0;
+    /* widescreen: a festival's shadow, drawn at a character's point through the HUD icon routine
+     * (800248E8), takes the anchor there (the HUD tag would be on with or without one) */
+    g_hud_call = g_shadow_call = 1;
+    g_sprite_ws = 0.75f;
+    g_shadow_x = g_shadow_y = 100;
+    SPRITE_BEGIN(84, 92);
+    CHECK(g_sprite_on, "shadow: the character's anchor");
+    g_shadow_x = 101;
+    SPRITE_BEGIN(84, 92);
+    CHECK(!g_sprite_on, "shadow: no anchor there, not tagged as HUD");
+    g_hud_call = g_shadow_call = 0;
+    g_sprite_ws = 1.0f;
     CHECK(!memcmp(ref, gpu_vram(), sizeof ref), "sprite shift: native VRAM unchanged");
     gpu_render_display(out, &w, &h);
     for (y = 120; y < 136; y++)

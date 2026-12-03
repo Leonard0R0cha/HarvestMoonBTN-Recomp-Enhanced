@@ -371,6 +371,7 @@ static void begin_map(const SpriteMap *m)
  * takes the nearest anchor straight below. */
 #if !defined(GPU_REPLAY) && !defined(GPU_BAND) && !defined(GPU_VIEW2)
 int g_above_call;
+int g_shadow_call, g_shadow_x, g_shadow_y;
 #endif
 void gpu_sprite_begin(int x, int y)
 {
