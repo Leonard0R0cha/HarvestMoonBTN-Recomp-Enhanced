@@ -701,8 +701,13 @@ the pictures are exactly as before.
   steps came from `scanout_vram_to_texture` copying the picture into a 15-bit image. With true colour
   it copies it into an RGBA8 image (`Renderer::truecolor`; not the seam pass's tag pictures, whose
   colours are tags). No measurable cost.
-- Not covered: semi-transparent pixels (blended in 15 bits), and pack images' own colours, which
-  are still taken as 15-bit texels before the shading (a flat pack colour is exact either way).
+- Texture pack images (2D, 3D, the HD overlay) keep their own 8 bits a channel too: with true colour
+  the loader keeps each pixel's colour (`TexImage c8`, and `m8` for its mips) beside the 15-bit `px`,
+  the CPU's samplers give it with the texel (`rep_at` .. `rep3_sample`, `modulate_c8`, smooth edges
+  mixed in 8 bits in `plot_alpha`), and Vulkan's override images and the HD overlay are made from it.
+  Which pixels show still comes from `px` / `a`. A pack colour shows as its PNG value (before: its 5
+  bits widened, up to half a step off).
+- Not covered: semi-transparent pixels (blended in 15 bits).
 - Gradients come out about half a 5-bit step brighter on average than the console's, which drops
   the bits below the 5; neutral lighting (808080h) is exactly as before.
 

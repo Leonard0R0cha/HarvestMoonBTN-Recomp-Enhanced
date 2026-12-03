@@ -1690,6 +1690,29 @@ static void test_texpack(void)
                 bad += out[(600 + j) * w + 600 + i] != argb15(rep[(j / 2) * 16 + (mirrored ? 15 - i / 2 : i / 2)]);
         CHECK(bad == 0, "texpack: %ld upscaled pixels not the replacement's (mirrored %d)", bad, mirrored);
     }
+    {   /* true colour: the image's own 8 bits (TexImage c8) are shown, not px's 5 */
+        static uint32_t c8[256];
+        TexImage *m = (TexImage *)texpack_find(k2);
+        long bad = 0;
+        for (i = 0; i < 256; i++)
+            c8[i] = (uint32_t)(i ^ 0x55) | (uint32_t)(255 - i) << 8 | 0x7Bu << 16;
+        g_truecolor = 1;
+        gpu_set_upscale(4);
+        m->c8 = c8;
+        player_quad(t2, 0);
+        gpu_render_display(out, &w, &h);
+        for (j = 0; j < 32; j++)
+            for (i = 0; i < 32; i++) {
+                const uint32_t k = (uint32_t)((j / 2) * 16 + i / 2), o = out[(600 + j) * w + 600 + i];
+                int s;
+                for (s = 0; s < 3 && k; s++)    /* (pixel 0 is see-through) */
+                    bad += abs((int)((o >> (16 - 8 * s)) & 0xFFu) - (int)((c8[k] >> (8 * s)) & 0xFFu)) > 1;
+            }
+        m->c8 = NULL;
+        g_truecolor = 0;
+        gpu_set_upscale(4);
+        CHECK(bad == 0, "texpack: true colour: %ld channels not the image's 8 bits", bad);
+    }
     {                                                    /* the same texels in a rectangle */
         long bad = 0;
         g_texpack = 0;

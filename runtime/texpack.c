@@ -106,7 +106,7 @@ static int paeth(int a, int b, int c)
  * (0 would be transparent). NULL when it can't be read. An image with see-through pixels that are not
  * wholly transparent (a smooth edge) also gets *pa, the alpha of each pixel, and *ppc, the colour of
  * each pixel that isn't wholly transparent (as px: black as 0421h), else they are NULL. */
-static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint16_t **ppc)
+static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint16_t **ppc, uint32_t **pc8)
 {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
     uint8_t *f = NULL, *idat = NULL, *raw = NULL;
@@ -115,6 +115,7 @@ static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint
     int w = 0, h = 0, bpp = 0, x, y, partial = 0;
     uint8_t *al = NULL;
     uint16_t *pc = NULL;
+    uint32_t *c8 = NULL;
     long len;
     FILE *fp = fopen(path, "rb");
     if (!fp)
@@ -147,7 +148,8 @@ static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint
     if (!bpp || !(raw = malloc((stride + 1) * (size_t)h)) ||
         zlib_inflate(idat, ni, raw, (stride + 1) * (size_t)h) != (long)((stride + 1) * (size_t)h) ||
         !(px = malloc((size_t)w * (size_t)h * sizeof *px)) ||
-        (bpp == 4 && (!(al = malloc((size_t)w * (size_t)h)) || !(pc = malloc((size_t)w * (size_t)h * sizeof *pc))))) {
+        (bpp == 4 && (!(al = malloc((size_t)w * (size_t)h)) || !(pc = malloc((size_t)w * (size_t)h * sizeof *pc)))) ||
+        (g_truecolor && !(c8 = malloc((size_t)w * (size_t)h * sizeof *c8)))) {
         free(px);
         px = NULL;
         goto done;
@@ -165,6 +167,8 @@ static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint
             const uint8_t *p = r + x * bpp;
             uint16_t c = (uint16_t)((p[0] >> 3) | ((p[1] >> 3) << 5) | ((p[2] >> 3) << 10));
             px[y * w + x] = bpp == 4 && p[3] < 128 ? 0 : c ? c : 0x0421;
+            if (c8)
+                c8[y * w + x] = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16;
             if (bpp == 4) {
                 al[y * w + x] = p[3];
                 pc[y * w + x] = !p[3] ? 0 : c ? c : 0x0421;
@@ -174,6 +178,8 @@ static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint
     }
     *pw = w;
     *ph = h;
+    *pc8 = c8;
+    c8 = NULL;
     if (partial) {
         *pa = al;
         *ppc = pc;
@@ -188,6 +194,7 @@ done:
     free(raw);
     free(al);
     free(pc);
+    free(c8);
     return px;
 }
 
@@ -197,20 +204,23 @@ static void make_mips(TexImage *im)
 {
     int w = im->w, h = im->h, l;
     const uint16_t *sc = im->a ? im->pc : im->px;
+    const uint32_t *s8 = im->c8;
     const uint8_t *sa = im->a;
     im->nmip = 0;
     for (l = 1; l < TEX_MIPS && (w > 1 || h > 1); l++) {
         int nw = (w + 1) / 2, nh = (h + 1) / 2, x, y;
         uint16_t *dc = malloc((size_t)nw * (size_t)nh * sizeof *dc);
         uint8_t *da = malloc((size_t)nw * (size_t)nh);
-        if (!dc || !da) {
+        uint32_t *d8 = s8 ? malloc((size_t)nw * (size_t)nh * sizeof *d8) : NULL;
+        if (!dc || !da || (s8 && !d8)) {
             free(dc);
             free(da);
+            free(d8);
             break;
         }
         for (y = 0; y < nh; y++)
             for (x = 0; x < nw; x++) {
-                uint32_t a = 0, r = 0, g = 0, b = 0, k;
+                uint32_t a = 0, r = 0, g = 0, b = 0, r8 = 0, g8 = 0, b8 = 0, k;
                 for (k = 0; k < 4; k++) {
                     int sx = 2 * x + (int)(k & 1), sy = 2 * y + (int)(k >> 1);
                     sx = sx < w ? sx : w - 1;
@@ -220,7 +230,15 @@ static void make_mips(TexImage *im)
                     r += ca * (c & 31u);
                     g += ca * ((c >> 5) & 31u);
                     b += ca * ((c >> 10) & 31u);
+                    if (d8) {
+                        const uint32_t e = s8[sy * w + sx];
+                        r8 += ca * (e & 0xFFu);
+                        g8 += ca * ((e >> 8) & 0xFFu);
+                        b8 += ca * (e >> 16);
+                    }
                 }
+                if (d8)
+                    d8[y * nw + x] = a ? (r8 + a / 2) / a | ((g8 + a / 2) / a) << 8 | ((b8 + a / 2) / a) << 16 : 0;
                 const uint32_t c = a ? ((r + a / 2) / a) | ((g + a / 2) / a) << 5 | ((b + a / 2) / a) << 10 : 0;
                 dc[y * nw + x] = (uint16_t)(a && !c ? 0x0421u : c);
                 da[y * nw + x] = (uint8_t)((a + 2) / 4);
@@ -229,9 +247,11 @@ static void make_mips(TexImage *im)
         im->mh[l] = nh;
         im->mc[l] = dc;
         im->ma[l] = da;
+        im->m8[l] = d8;
         im->nmip = l;
         sc = dc;
         sa = da;
+        s8 = d8;
         w = nw;
         h = nh;
     }
@@ -263,7 +283,7 @@ static int load_dir(const char *dir, int d3)
         const char *s = e->d_name;
         char path[1200];
         struct stat st;
-        TexImage im;
+        TexImage im = { 0 };
         TexHint h;
         if (s[0] != '.' && (d3 || (strcmp(s, "dump") && strcmp(s, "portraits") && strcmp(s, "3d")))) {
             snprintf(path, sizeof path, "%s/%s", dir, s);
@@ -280,9 +300,7 @@ static int load_dir(const char *dir, int d3)
         if (d3 == 2 || (d3 ? texpack_find3d(im.key) : texpack_find(strtoull(s, NULL, 16))))
             continue;                       /* the same key again (e.g. .png and .PNG): keep the first */
         snprintf(path, sizeof path, "%s/%s", dir, s);
-        im.a = NULL;
-        im.pc = NULL;
-        if (!(im.px = png_load(path, &im.w, &im.h, &im.a, &im.pc)))
+        if (!(im.px = png_load(path, &im.w, &im.h, &im.a, &im.pc, &im.c8)))
             continue;
         if (!d3)
             im.key = strtoull(s, NULL, 16);

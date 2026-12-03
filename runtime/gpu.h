@@ -120,10 +120,13 @@ extern int g_hud_call;            /* the HUD icon routine is calling the sprite 
  * (black 0421h, as px); NULL for the others. The upscaled copy blends those pixels over what is there. */
 /* mc, ma, mw, mh: its smaller copies (mip levels 1 .. nmip, each half the one before, colours weighted
  * by alpha), for g_smooth_sprites where it is drawn smaller than it is; [0] unused */
+/* c8, m8: with g_truecolor, each pixel's own colour, 0xBBGGRR (the image's 8 bits, not px's 5), and
+ * its mip levels' (as mc); NULL without. Which pixels show still comes from px, pc and a. */
 #define TEX_MIPS 12
 typedef struct {
     uint64_t key; int w, h; uint16_t *px; uint16_t *thin; uint8_t *a; uint16_t *pc;
     int nmip; int mw[TEX_MIPS], mh[TEX_MIPS]; uint16_t *mc[TEX_MIPS]; uint8_t *ma[TEX_MIPS];
+    uint32_t *c8; uint32_t *m8[TEX_MIPS];
 } TexImage;
 extern int g_texpack, g_texdump;
 /* 1: the palettes the game ships broken are mended as they are uploaded (gpu.c art_fixes) */

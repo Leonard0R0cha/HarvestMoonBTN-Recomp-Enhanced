@@ -498,9 +498,16 @@ static void save_hd_screenshot(const uint32_t *px, int w, int h, uint64_t frame)
                     sv = sv < 0 ? 0 : sv >= im->h ? im->h - 1 : sv;
                     uint32_t c = im->px[sv * im->w + su];
                     if (!c) continue;
-                    acc[0] += wt * (float)((c & 31u) * 255 / 31);
-                    acc[1] += wt * (float)(((c >> 5) & 31u) * 255 / 31);
-                    acc[2] += wt * (float)(((c >> 10) & 31u) * 255 / 31);
+                    if (im->c8) {       /* true colour: the image's own 8 bits */
+                        const uint32_t e = im->c8[sv * im->w + su];
+                        acc[0] += wt * (float)(e & 0xFFu);
+                        acc[1] += wt * (float)((e >> 8) & 0xFFu);
+                        acc[2] += wt * (float)(e >> 16);
+                    } else {
+                        acc[0] += wt * (float)((c & 31u) * 255 / 31);
+                        acc[1] += wt * (float)(((c >> 5) & 31u) * 255 / 31);
+                        acc[2] += wt * (float)(((c >> 10) & 31u) * 255 / 31);
+                    }
                     acc[3] += wt;
                 }
                 uint32_t d = o[(size_t)y * W + x];
@@ -1007,7 +1014,11 @@ static uint32_t *hd_argb(const TexImage *img) {
     if (!o) return NULL;
     for (k = 0; k < w * h; k++) {
         uint32_t t = img->px[k], r = t & 31u, g = (t >> 5) & 31u, b = (t >> 10) & 31u;
-        o[k] = (t ? 0xFF000000u : 0) | (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+        if (t && img->c8)   /* true colour: the image's own 8 bits */
+            r = img->c8[k] & 0xFFu, g = (img->c8[k] >> 8) & 0xFFu, b = img->c8[k] >> 16;
+        else
+            r = r << 3 | r >> 2, g = g << 3 | g >> 2, b = b << 3 | b >> 2;
+        o[k] = (t ? 0xFF000000u : 0) | r << 16 | g << 8 | b;
     }
     for (pass = 0; pass < 3; pass++) {
         uint8_t *set = calloc((size_t)w * h, 1);
@@ -1073,7 +1084,7 @@ static void hd_vk(int win, int n) {
     for (int i = 0; i < n; i++) {
         const HdPiece *p = &hd_pc[i];
         vp[i] = (VkHdPiece){ p->img->key, p->img->px, p->img->w, p->img->h,
-                             p->x0, p->y0, p->x1, p->y1, p->u0, p->v0, p->u1, p->v1 };
+                             p->x0, p->y0, p->x1, p->y1, p->u0, p->v0, p->u1, p->v1, p->img->c8 };
     }
     vkr_overlay(win, vp, n);
 }

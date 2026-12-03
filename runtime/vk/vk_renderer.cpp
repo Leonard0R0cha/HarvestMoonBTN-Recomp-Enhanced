@@ -280,6 +280,15 @@ static bool culled(const Vertex &a, const Vertex &b, const Vertex &c)
 static std::map<std::tuple<uint64_t, unsigned, unsigned, unsigned, unsigned, float, float, float, float>, ImageHandle>
     rep_images;
 
+/* image pixel i (t: its 15-bit colour) as 0xBBGGRR: its own 8 bits with true colour (c8), else t's widened */
+static uint32_t rep_rgb8(const VkRep *r, int i, uint32_t t)
+{
+	if (r->c8)
+		return r->c8[i];
+	uint32_t cr = t & 31u, cg = (t >> 5) & 31u, cb = (t >> 10) & 31u;
+	return (cr << 3 | cr >> 2) | (cg << 3 | cg >> 2) << 8 | (cb << 3 | cb >> 2) << 16;
+}
+
 static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned u_hi, unsigned v_hi)
 {
 	if (r->d3)      /* a 3D polygon's: all the image covers, at its own scale (gpu.c texpack_poly3d) */
@@ -319,9 +328,9 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 					{
 						uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix];
 						uint32_t al = r->a ? r->a[iy * r->w + ix] : t ? 255u : 0u;
-						uint32_t cr = t & 31u, cg = (t >> 5) & 31u, cb = (t >> 10) & 31u;
+						uint32_t c = rep_rgb8(r, iy * r->w + ix, t);
 						sa += al;
-						sr += al * (cr << 3 | cr >> 2), sg += al * (cg << 3 | cg >> 2), sb += al * (cb << 3 | cb >> 2);
+						sr += al * (c & 0xFFu), sg += al * ((c >> 8) & 0xFFu), sb += al * (c >> 16);
 					}
 				uint32_t al = (sa + n / 2) / n, c = 0;
 				if (al)     /* premultiplied: each colour the sum of colour x alpha over the pixels, / 255n */
@@ -344,8 +353,7 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 				uint32_t al = r->a ? r->a[iy * r->w + ix] : 255u;
 				if (t && al)
 				{
-					uint32_t cr = t & 31u, cg = (t >> 5) & 31u, cb = (t >> 10) & 31u;
-					cr = cr << 3 | cr >> 2, cg = cg << 3 | cg >> 2, cb = cb << 3 | cb >> 2;
+					uint32_t c8 = rep_rgb8(r, iy * r->w + ix, t), cr = c8 & 0xFFu, cg = (c8 >> 8) & 0xFFu, cb = c8 >> 16;
 					if (al < 255)   /* smooth edges: premultiplied, so filtering mixes with transparent */
 						cr = (cr * al + 127) / 255, cg = (cg * al + 127) / 255, cb = (cb * al + 127) / 255;
 					c = al << 24 | cb << 16 | cg << 8 | cr;
@@ -1593,7 +1601,8 @@ static const HdImages &hd_images_of(const VkHdPiece &p)
 		}
 		uint32_t r = t & 31u, g = (t >> 5) & 31u, b = (t >> 10) & 31u;
 		keep[i] = 0xFF000000u;
-		colour[i] = 0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
+		colour[i] = p.c8 ? 0xFF000000u | p.c8[i] :     /* true colour: the image's own 8 bits */
+		            0xFF000000u | (b << 3 | b >> 2) << 16 | (g << 3 | g >> 2) << 8 | (r << 3 | r >> 2);
 	}
 	HdImages &h = hd_images[p.key];
 	ImageInitialData a = { keep.data(), 0, 0 }, c = { colour.data(), 0, 0 };

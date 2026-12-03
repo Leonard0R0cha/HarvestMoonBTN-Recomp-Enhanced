@@ -607,33 +607,42 @@ static inline uint32_t rep_mix(uint32_t r, uint32_t t)
     return r ? r | (t & 0x8000u) : 0;
 }
 
-static inline uint32_t rep_at(const TexImage *r, float fx, float fy)
+/* True colour: the samplers below also give the image pixel's own colour in *c8 (TC8 | 0xBBGGRR,
+ * TexImage c8) where the image has it; else they leave *c8 as it is (0: the texel's 5 bits) */
+#define TC8 0x1000000u
+static inline uint32_t rep_at(const TexImage *r, float fx, float fy, uint32_t *c8)
 {
     int32_t x = (int32_t)fx, y = (int32_t)fy;
     x = x < 0 ? 0 : x >= r->w ? r->w - 1 : x;
     y = y < 0 ? 0 : y >= r->h ? r->h - 1 : y;
+    if (r->c8)
+        *c8 = TC8 | r->c8[y * r->w + x];
     return r->px[y * r->w + x];
 }
 
-static inline uint32_t rep_fetch(const TexImage *r, uint32_t u, uint32_t v)
+static inline uint32_t rep_fetch(const TexImage *r, uint32_t u, uint32_t v, uint32_t *c8)
 {
     return rep_at(r, ((float)(u >> 8) * (1.0f / 65536.0f) - rep_u0) * rep_su,
-                  ((float)(v >> 8) * (1.0f / 65536.0f) - rep_v0) * rep_sv);
+                  ((float)(v >> 8) * (1.0f / 65536.0f) - rep_v0) * rep_sv, c8);
 }
 
 /* Smooth edges: the pixel x, y (clamped) of the image's mip level l (0: the image) and its alpha in *al
  * (0 or 255 without TexImage a) */
-static inline uint32_t rep_pixel_a(const TexImage *r, int32_t x, int32_t y, uint32_t *al, int l)
+static inline uint32_t rep_pixel_a(const TexImage *r, int32_t x, int32_t y, uint32_t *al, int l, uint32_t *c8)
 {
     if (l > 0) {
         const int32_t w = r->mw[l], h = r->mh[l];
         x = x < 0 ? 0 : x >= w ? w - 1 : x;
         y = y < 0 ? 0 : y >= h ? h - 1 : y;
         *al = r->ma[l][y * w + x];
+        if (r->m8[l])
+            *c8 = TC8 | r->m8[l][y * w + x];
         return r->mc[l][y * w + x];
     }
     x = x < 0 ? 0 : x >= r->w ? r->w - 1 : x;
     y = y < 0 ? 0 : y >= r->h ? r->h - 1 : y;
+    if (r->c8)
+        *c8 = TC8 | r->c8[y * r->w + x];
     if (r->a) {
         *al = r->a[y * r->w + x];
         return r->pc[y * r->w + x];
@@ -652,11 +661,11 @@ static inline int rep_smooth(const TexImage *r)
 {
     return (r->a || g_smooth_sprites) && r != &hd_thin;     /* (hd_thin: under the HD copy, cut out as before) */
 }
-static inline uint32_t rep_sample(const TexImage *r, float fx, float fy, float foot, uint32_t *al)
+static inline uint32_t rep_sample(const TexImage *r, float fx, float fy, float foot, uint32_t *al, uint32_t *c8)
 {
     int l = 0;
     if (!g_smooth_sprites)
-        return rep_pixel_a(r, (int32_t)fx, (int32_t)fy, al, 0);
+        return rep_pixel_a(r, (int32_t)fx, (int32_t)fy, al, 0, c8);
     while (l < r->nmip && foot >= 2.0f) {
         foot *= 0.5f;
         fx *= 0.5f;
@@ -667,21 +676,28 @@ static inline uint32_t rep_sample(const TexImage *r, float fx, float fy, float f
     fy -= 0.5f;
     const float x0f = floorf(fx), y0f = floorf(fy), tx = fx - x0f, ty = fy - y0f;
     const int32_t x0 = (int32_t)x0f, y0 = (int32_t)y0f;
-    float a = 0.0f, cr = 0.0f, cg = 0.0f, cb = 0.0f;
+    float a = 0.0f, cr = 0.0f, cg = 0.0f, cb = 0.0f, er = 0.0f, eg = 0.0f, eb = 0.0f;
     for (int k = 0; k < 4; k++) {
-        uint32_t ka;
-        const uint32_t c = rep_pixel_a(r, x0 + (k & 1), y0 + (k >> 1), &ka, l);
+        uint32_t ka, e = 0;
+        const uint32_t c = rep_pixel_a(r, x0 + (k & 1), y0 + (k >> 1), &ka, l, &e);
         const float wgt = ((k & 1) ? tx : 1.0f - tx) * ((k >> 1) ? ty : 1.0f - ty) * (float)ka;
         a += wgt;
         cr += wgt * (float)(c & 31u);
         cg += wgt * (float)((c >> 5) & 31u);
         cb += wgt * (float)((c >> 10) & 31u);
+        if (e) {
+            er += wgt * (float)(e & 0xFFu);
+            eg += wgt * (float)((e >> 8) & 0xFFu);
+            eb += wgt * (float)((e >> 16) & 0xFFu);
+        }
     }
     *al = (uint32_t)(a + 0.5f);
     if (*al == 0)
         return 0;
     if (*al > 255)
         *al = 255;
+    if (r->c8)
+        *c8 = TC8 | (uint32_t)(er / a + 0.5f) | (uint32_t)(eg / a + 0.5f) << 8 | (uint32_t)(eb / a + 0.5f) << 16;
     const uint32_t c = (uint32_t)(cr / a + 0.5f) | (uint32_t)(cg / a + 0.5f) << 5 | (uint32_t)(cb / a + 0.5f) << 10;
     return c ? c : 0x0421u;             /* (0 would be see-through) */
 }
@@ -689,7 +705,8 @@ static inline uint32_t rep_sample(const TexImage *r, float fx, float fy, float f
 /* 3D texture packs: the image r at the polygon's texel coordinates fu, fv (a pixel's, perspective-
  * correct), kept in the polygon's UV range lim (umin, umax, vmin, vmax) and texture window as its
  * texel is; foot: the image pixels a target pixel covers across; its alpha in *al */
-static inline uint32_t rep3_sample(const TexImage *r, float fu, float fv, float foot, const int32_t *lim, uint32_t *al)
+static inline uint32_t rep3_sample(const TexImage *r, float fu, float fv, float foot, const int32_t *lim, uint32_t *al,
+                                   uint32_t *c8)
 {
     int32_t i;
     fu = fminf(fmaxf(fu, (float)lim[0]), (float)lim[1] + 0.999f);
@@ -701,8 +718,8 @@ static inline uint32_t rep3_sample(const TexImage *r, float fu, float fv, float 
     fu = (fu - rep_u0) * rep_su;
     fv = (fv - rep_v0) * rep_sv;
     if (rep_smooth(r))
-        return rep_sample(r, fu, fv, foot, al);
-    return rep_at(r, fu, fv);
+        return rep_sample(r, fu, fv, foot, al, c8);
+    return rep_at(r, fu, fv, c8);
 }
 
 /* Texture colour modulation: (texel5 * colour8) >> 4, then dither/saturate. */
@@ -735,6 +752,19 @@ static inline uint32_t modulate_tc(uint32_t t, uint32_t r, uint32_t g, uint32_t 
     *lo = 0;
     return tc_chan(((t & 0x1Fu) * r) >> 4, lo, 0) | tc_chan((((t >> 5) & 0x1Fu) * g) >> 4, lo, 3) << 5 |
            tc_chan((((t >> 10) & 0x1Fu) * b) >> 4, lo, 6) << 10;
+}
+
+/* ... with a texture pack image pixel's own 8 bits (c8: TC8 | 0xBBGGRR) for the texel's 5: an 8-bit
+ * channel p is (p * 248 + 127) / 255 in the 5 bits' scale (248: 31, so that it shows as p) */
+static inline uint32_t tc_c8(uint32_t p, uint32_t c, uint32_t *lo, int sh)
+{
+    return tc_chan((((p * 248u + 127u) / 255u) * c) >> 7, lo, sh);
+}
+static inline uint32_t modulate_c8(uint32_t c8, uint32_t r, uint32_t g, uint32_t b, uint32_t *lo)
+{
+    *lo = 0;
+    return tc_c8(c8 & 0xFFu, r, lo, 0) | tc_c8((c8 >> 8) & 0xFFu, g, lo, 3) << 5 |
+           tc_c8((c8 >> 16) & 0xFFu, b, lo, 6) << 10;
 }
 
 /* after plot_t drew rgb (opaque) at x, y: its low bits, if it was drawn (not masked or hidden) */
@@ -829,10 +859,12 @@ static inline void plot(const Target *t, uint32_t x, uint32_t y, uint32_t rgb, u
 /* A texture pack pixel that is partly see-through (alpha al, 1..254: a smooth edge): what plot_t
  * writes there (its blend, the mask and the depth test as usual), mixed with what was there by al.
  * The second drawing (under) takes it like an opaque pixel from alpha 128, as before. */
+/* lo >= 0 (true colour, an opaque pixel): rgb's low bits (tc_store), mixed in 8 bits */
 static void plot_alpha(const Target *t, uint32_t x, uint32_t y, uint32_t rgb, uint32_t bit15, int blend,
-                       uint16_t *tg, uint16_t tagv, int und, uint32_t al)
+                       uint16_t *tg, uint16_t tagv, int und, uint32_t al, int32_t lo)
 {
-    uint16_t *p = &t->buf[((y & t->ym) << t->sh) | (x & t->xm)];
+    const uint32_t i = ((y & t->ym) << t->sh) | (x & t->xm);
+    uint16_t *p = &t->buf[i];
     const uint32_t o = *p;
     if (und) {
         if (al >= 128)
@@ -843,6 +875,20 @@ static void plot_alpha(const Target *t, uint32_t x, uint32_t y, uint32_t rgb, ui
     const uint32_t nw = *p, ia = 255u - al;
     if (nw == o)
         return;
+    if (lo >= 0 && t->lo && blend < 0) {
+        const uint32_t ol = t->lo[i], ov = (ol & 0xFE00u) == TC_CHECK(o & 0x7FFFu) ? ol : 0;
+        uint32_t c = 0, l = 0, k;
+        for (k = 0; k < 3; k++) {
+            const uint32_t nc = ((rgb >> (5 * k)) & 31u) << 3 | (((uint32_t)lo >> (3 * k)) & 7u);
+            const uint32_t oc = ((o >> (5 * k)) & 31u) << 3 | ((ov >> (3 * k)) & 7u);
+            const uint32_t m = (nc * al + oc * ia + 127u) / 255u;
+            c |= (m >> 3) << (5 * k);
+            l |= (m & 7u) << (3 * k);
+        }
+        *p = (uint16_t)(c | (nw & 0x8000u));
+        t->lo[i] = (uint16_t)(l | TC_CHECK(c));
+        return;
+    }
     uint32_t r = ((nw & 31u) * al + (o & 31u) * ia + 127u) / 255u;
     uint32_t g = (((nw >> 5) & 31u) * al + ((o >> 5) & 31u) * ia + 127u) / 255u;
     uint32_t b = (((nw >> 10) & 31u) * al + ((o >> 10) & 31u) * ia + 127u) / 255u;
@@ -1221,19 +1267,21 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
             tx = clut[(row[(tp_x + (u >> 1)) & 1023u] >> ((u & 1u) << 3)) & 0xFFu];
         else
             tx = row[(tp_x + u) & 1023u];
-        uint32_t al = 255;
+        uint32_t al = 255, c8 = 0;
         if (rep) {      /* the image pixels a target pixel covers: the larger of u's and v's steps */
             const float foot = fmaxf(fmaxf(fabsf(du - fu * dq), fabsf((float)pp->u[2] - fu * (float)pp->q[2])) * rep_su,
                                      fmaxf(fabsf(dv - fv * dq), fabsf((float)pp->v[2] - fv * (float)pp->q[2])) * rep_sv) * fr;
-            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al), tx);
+            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al, &c8), tx);
         }
         if (tx) {
             uint32_t rgb, lo = 0;
+            const int t8 = tlo && (c8 || !c->raw);  /* true colour: its low bits */
             if (c->raw) {
-                rgb = tx & 0x7FFFu;
+                rgb = t8 ? modulate_c8(c8, 128u, 128u, 128u, &lo) : tx & 0x7FFFu;
             } else if (tlo) {
-                rgb = c->gouraud ? modulate_tc(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24, &lo)
-                                 : modulate_tc(tx, c->flat_r, c->flat_g, c->flat_b, &lo);
+                const uint32_t r = c->gouraud ? ig.r >> 24 : c->flat_r, g = c->gouraud ? ig.g >> 24 : c->flat_g,
+                               b = c->gouraud ? ig.b >> 24 : c->flat_b;
+                rgb = c8 ? modulate_c8(c8, r, g, b, &lo) : modulate_tc(tx, r, g, b, &lo);
             } else if (c->gouraud) {
                 rgb = modulate(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24,
                                c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
@@ -1242,10 +1290,11 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
                                c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
             }
             if (al < 255)
-                plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al);
+                plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al,
+                           t8 ? (int32_t)lo : -1);
             else {
                 plot_t(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und);
-                if (tlo && !c->raw && !((tx & 0x8000u) && c->blend >= 0))
+                if (t8 && !((tx & 0x8000u) && c->blend >= 0))
                     tc_store(t, (uint32_t)x, y, rgb, lo);
             }
         }
@@ -1318,20 +1367,22 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
                   fmaxf(fabsf((float)d->dx.v), fabsf((float)d->dy.v)) * rep_sv) * (1.0f / 16777216.0f);
         const uint32_t hu = (uint32_t)((int32_t)(d->dx.u + d->dy.u) / 2), hv = (uint32_t)((int32_t)(d->dx.v + d->dy.v) / 2);
         for (; w > 0; w--, x++) {
-            uint32_t tx = tex_fetch(ig.u >> 24, ig.v >> 24), al = 255;
+            uint32_t tx = tex_fetch(ig.u >> 24, ig.v >> 24), al = 255, c8 = 0;
             if (smooth)
                 tx = rep_mix(rep_sample(rep, ((float)((ig.u + hu) >> 8) * (1.0f / 65536.0f) - rep_u0) * rep_su,
-                                        ((float)((ig.v + hv) >> 8) * (1.0f / 65536.0f) - rep_v0) * rep_sv, foot, &al),
+                                        ((float)((ig.v + hv) >> 8) * (1.0f / 65536.0f) - rep_v0) * rep_sv, foot, &al, &c8),
                              tx);
             else if (rep)
-                tx = rep_mix(rep_fetch(rep, ig.u + hu, ig.v + hv), tx);
+                tx = rep_mix(rep_fetch(rep, ig.u + hu, ig.v + hv, &c8), tx);
             if (tx) {
                 uint32_t rgb, lo = 0;
+                const int t8 = tlo && (c8 || !c->raw);  /* true colour: its low bits */
                 if (c->raw) {
-                    rgb = tx & 0x7FFFu;
+                    rgb = t8 ? modulate_c8(c8, 128u, 128u, 128u, &lo) : tx & 0x7FFFu;
                 } else if (tlo) {
-                    rgb = c->gouraud ? modulate_tc(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24, &lo)
-                                     : modulate_tc(tx, c->flat_r, c->flat_g, c->flat_b, &lo);
+                    const uint32_t r = c->gouraud ? ig.r >> 24 : c->flat_r, g = c->gouraud ? ig.g >> 24 : c->flat_g,
+                                   b = c->gouraud ? ig.b >> 24 : c->flat_b;
+                    rgb = c8 ? modulate_c8(c8, r, g, b, &lo) : modulate_tc(tx, r, g, b, &lo);
                 } else if (c->gouraud) {
                     rgb = modulate(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24,
                                    c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
@@ -1340,10 +1391,11 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
                                    c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
                 }
                 if (al < 255)
-                    plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al);
+                    plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al,
+                               t8 ? (int32_t)lo : -1);
                 else {
                     plot_t(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und);
-                    if (tlo && !c->raw && !((tx & 0x8000u) && c->blend >= 0))
+                    if (t8 && !((tx & 0x8000u) && c->blend >= 0))
                         tc_store(t, (uint32_t)x, y, rgb, lo);
                 }
             }
@@ -2711,7 +2763,7 @@ static void cmd_polygon(const uint32_t *p)
                 vk_sprite(st, sprite_sx(st), sprite_sy(st), 0, 0, 0, 0);
             if (rep) {
                 vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, rep_u0, rep_v0, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep),
-                                  rep3, { rep3_box[0], rep3_box[1], rep3_box[2], rep3_box[3] } };
+                                  rep3, { rep3_box[0], rep3_box[1], rep3_box[2], rep3_box[3] }, rep->c8 };
                 vk_has_rep = 1;
             }
             vk_edge = edge;
@@ -3095,7 +3147,9 @@ static void draw_sprite_scaled(int32_t x0, int32_t y0, int32_t w, int32_t h, uin
     for (py = Y0; py < Y1; py++) {
         float fy = (((float)py + 0.5f) / fn - (float)cy - t->y) / sy + (float)(cy - y0);
         int32_t ty = (int32_t)floorf(fy), iy = tex_rep ? (int32_t)(fy * rep_sv) : 0;
-        const uint16_t *rrow = tex_rep ? &tex_rep->px[(iy < 0 ? 0 : iy >= tex_rep->h ? tex_rep->h - 1 : iy) * tex_rep->w] : NULL;
+        const int32_t irow = (iy < 0 ? 0 : tex_rep && iy >= tex_rep->h ? tex_rep->h - 1 : iy) * (tex_rep ? tex_rep->w : 0);
+        const uint16_t *rrow = tex_rep ? &tex_rep->px[irow] : NULL;
+        const uint32_t *rrow8 = tex_rep && tex_rep->c8 && TH.lo && !under ? &tex_rep->c8[irow] : NULL;  /* true colour */
         const int smooth = tex_rep && rep_smooth(tex_rep);     /* smooth edges: rep_sample */
         const float rfy = fy * rep_sv, foot = fmaxf(fabsf(rep_su / (fn * sx)), fabsf(rep_sv / (fn * sy)));
         uint8_t vr;
@@ -3127,17 +3181,28 @@ static void draw_sprite_scaled(int32_t x0, int32_t y0, int32_t w, int32_t h, uin
             int32_t tx = col_tx[px - X0];
             if (tex) {
                 uint32_t tt = tex_fetch((uint8_t)(us + (uint32_t)(tx * u_inc)), vr);
-                uint32_t al = 255;
+                uint32_t al = 255, c8 = 0, lo = 0, rgb;
                 if (smooth)
-                    tt = rep_mix(rep_sample(tex_rep, col_fx[px - X0], rfy, foot, &al), tt);
-                else if (rrow)
+                    tt = rep_mix(rep_sample(tex_rep, col_fx[px - X0], rfy, foot, &al, &c8), tt);
+                else if (rrow) {
                     tt = rep_mix(rrow[col_ix[px - X0]], tt);
-                if (tt && al < 255)
-                    plot_alpha(&TH, (uint32_t)px, (uint32_t)py, raw ? (tt & 0x7FFFu) : modulate(tt, r, g, b, NO_DITHER_LUT),
-                               tt & 0x8000u, (tt & 0x8000u) ? blend : -1, TH.tag, cur_tag, under, al);
-                else if (tt)
-                    plot(&TH, (uint32_t)px, (uint32_t)py, raw ? (tt & 0x7FFFu) : modulate(tt, r, g, b, NO_DITHER_LUT),
-                         tt & 0x8000u, (tt & 0x8000u) ? blend : -1);
+                    if (rrow8)
+                        c8 = TC8 | rrow8[col_ix[px - X0]];
+                }
+                if (!rrow8)     /* (smooth: c8 from the image without true colour's copy too) */
+                    c8 = 0;
+                if (!tt)
+                    continue;
+                rgb = c8 ? modulate_c8(c8, raw ? 128u : r, raw ? 128u : g, raw ? 128u : b, &lo) :
+                      raw ? (tt & 0x7FFFu) : modulate(tt, r, g, b, NO_DITHER_LUT);
+                if (al < 255)
+                    plot_alpha(&TH, (uint32_t)px, (uint32_t)py, rgb, tt & 0x8000u, (tt & 0x8000u) ? blend : -1, TH.tag,
+                               cur_tag, under, al, c8 ? (int32_t)lo : -1);
+                else {
+                    plot(&TH, (uint32_t)px, (uint32_t)py, rgb, tt & 0x8000u, (tt & 0x8000u) ? blend : -1);
+                    if (c8 && !((tt & 0x8000u) && blend >= 0))
+                        tc_store(&TH, (uint32_t)px, (uint32_t)py, rgb, lo);
+                }
             } else {
                 plot(&TH, (uint32_t)px, (uint32_t)py, fill, 0, blend);
             }
@@ -3515,7 +3580,8 @@ static void cmd_rect(const uint32_t *p)
         rep_su = (float)rep->w / (float)w;
         rep_sv = (float)rep->h / (float)h;
 #if VK_MAIN
-        vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, (float)u, (float)v, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep) };
+        vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, (float)u, (float)v, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep),
+                          0, { 0, 0, 0, 0 }, rep->c8 };
         vk_has_rep = 1;
 #endif
     }
