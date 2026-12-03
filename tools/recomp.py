@@ -434,6 +434,11 @@ ENTRY_HOOKS = {0x80016280: 'SPRITE_BEGIN(MEM_R16(R[29] + 24u), MEM_R16(R[29] + 2
 # at 80024AB8).
 HUD_BUILDERS = (0x800153BC, 0x8001530C, 0x8001526C, 0x80019070, 0x80019E80)
 ENTRY_HOOKS.update({a: 'HUD_BEGIN();' for a in HUD_BUILDERS})
+# ... but not the round shadow the festivals and minigames (GF_MG1-5) draw under each character with
+# the same routine (800248E8: icon 24 at the character's point a1, a2; back at 80024914): it takes
+# that point's anchor, like the character drawn there (squeezed as HUD, it sat towards the middle).
+ENTRY_HOOKS[0x800248E8] = 'g_shadow_call = 1; g_shadow_x = (int16_t)R[5]; g_shadow_y = (int16_t)R[6];'
+SITE_HOOKS[0x80024914] = 'g_shadow_call = 0;'
 # What the player holds over its head: the field code's item builder (800D7144, through 800D6F78)
 # is called for it by the player's held item routine (800C9F20, jal at 800CA02C) at the player's
 # position plus an offset, and for item icons elsewhere (menus). An item put down or thrown is

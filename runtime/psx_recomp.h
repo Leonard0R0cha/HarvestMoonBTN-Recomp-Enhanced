@@ -129,13 +129,16 @@ static inline void FIELD_RANGE(uint32_t a) {
 
 /* Widescreen: the HUD (windows, text, portraits, HUD icons) is tagged to keep its 4:3 shape,
  * centred, while the picture is shown wide; g_hud_call is set while the HUD icon routine calls
- * the sprite builder. The clock (g_clock_draw) keeps to the right edge instead. */
+ * the sprite builder. The clock (g_clock_draw) keeps to the right edge instead. A shadow the
+ * festivals and minigames draw with that routine (g_shadow_call) takes the anchor of the
+ * character's point it is drawn at, like the character. */
 extern int g_clock_draw;
 static inline void HUD_BEGIN(void) {
     if (g_sprite_tags) gpu_hud_begin(g_sprite_ws != 1.0f ? 1 + (g_clock_draw != 0) : 0);
 }
 static inline void SPRITE_BEGIN(uint32_t x, uint32_t y) {
     if (g_menu_tile && g_sprite_ws != 1.0f) { if (g_sprite_tags) gpu_menu_begin(g_menu_tile); }
+    else if (g_shadow_call) { if (g_sprite_tags) gpu_sprite_begin(g_shadow_x, g_shadow_y); }
     else if (g_hud_call && g_sprite_ws != 1.0f) HUD_BEGIN();
     else if (g_sprite_tags) gpu_sprite_begin((int16_t)x, (int16_t)y);
 }

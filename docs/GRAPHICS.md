@@ -173,7 +173,7 @@ ground wobbles too, which hides it.
 | 800165D8 | multi-part quad builder (villagers) | same |
 | 80016C08 | single-quad builder (the player) | same |
 | 800D93C8 | farm field object loop | big stumps and boulders are drawn at the anchor plus a y offset; that point is registered as an alias of the anchor (800D9590) |
-| 80024A4C | HUD icons | deliberately not tagged (widescreen tags them as HUD) |
+| 80024A4C | HUD icons | deliberately not tagged (widescreen tags them as HUD); but the round shadow the festivals and minigames draw under each character with it (800248E8, at the character's point) takes that point's anchor: as HUD it was squeezed towards the middle of the wide picture, away from the feet |
 | 800D7144 | item builder | what the player holds over its head (called for it by 800C9F20, the player's held item routine, at the player's position plus an offset) is tagged with the player's anchor; an item put down or thrown (drawn through 800D6F78 by the jal at 800CC3FC, at a point that routine projected) with its own anchor; item icons in menus aren't tagged |
 
 A sprite rectangle whose position word carries a tag, or a quad whose corners all carry the
