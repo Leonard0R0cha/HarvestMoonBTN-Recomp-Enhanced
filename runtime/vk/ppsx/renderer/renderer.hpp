@@ -4879,6 +4879,9 @@ public:
 	// HMBTN: textured primitives write their flat colour (a tag) where a texel shows (opaque ones only)
 	void use_tag_shaders();
 	bool tag_stp = false;   // HMBTN: and only where the texel's STP bit is clear (a see-through primitive's opaque texels)
+	// HMBTN: scanout_vram_to_texture keeps the scaled framebuffer's 8 bits a channel (gpu.c g_truecolor),
+	// not 15-bit colour (not for tag pictures: their colours are tags)
+	bool truecolor = false;
 	// HMBTN: the depth test (gpu.c plot_t), as DuckStation's PGXP depth buffer. set_ordered(margin):
 	// every primitive is drawn in the order it came (render_ordered), not sorted, and its solid pixels
 	// leave a depth (1/w, larger: nearer) in a depth buffer kept across render passes. dt_kind for the

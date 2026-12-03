@@ -973,6 +973,7 @@ ImageHandle Renderer::scanout_vram_to_texture(bool scaled, const Rect *area)
 	ImageCreateInfo info = ImageCreateInfo::render_target(
 			vram_rect.width * render_scale,
 			vram_rect.height * render_scale,
+			truecolor && scaled && !tag_shaders ? VK_FORMAT_R8G8B8A8_UNORM :   // HMBTN
 			VK_FORMAT_A1R5G5B5_UNORM_PACK16); // Default to 15bit color for now
 
 	info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;

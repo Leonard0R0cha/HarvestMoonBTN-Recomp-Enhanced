@@ -273,6 +273,7 @@ typedef struct {
     int  dumptextures3d;        /* write 3D polygons' textures to textures/dump/3d/ (needs upscale >= 2, pgxp) */
     int  hdimages;              /* pack images with more pixels than the picture (portraits) shown at the window's resolution */
     int  smoothsprites;         /* texture pack images filtered (bilinear) where they are scaled: smooth edges */
+    int  truecolor;             /* upscaled picture's shading in 8 bits a channel, not the console's 5 (needs upscale >= 2) */
     int  ws_w, ws_h;            /* widescreen aspect W:H (e.g. 16:9), 0 = off */
     int  fullscreen;
     int  headless;              /* no window / audio (testing) */

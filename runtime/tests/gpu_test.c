@@ -795,6 +795,51 @@ static void upscale_scene(void)
     gp0(0x80000000); gp0(xy(100, 215)); gp0(xy(250, 215)); gp0(xy(16, 16));
 }
 
+/* True colour: the upscaled copy's gouraud and modulated pixels keep 8 bits a channel (many more
+ * levels than 5 bits give), the rest of the picture and the native VRAM are as without it */
+static void test_truecolor(void)
+{
+    static uint16_t ref[1024 * 512];
+    const int n = 4, w4 = 320 * n, h4 = 240 * n;
+    uint32_t *out[2];
+    int t, w, h, x, y;
+    long other = 0;
+    for (t = 0; t < 2; t++) {
+        out[t] = (uint32_t *)malloc((size_t)w4 * h4 * sizeof(uint32_t));
+        g_truecolor = t;
+        gpu_set_upscale(n);
+        upscale_scene();
+        if (!t)
+            memcpy(ref, gpu_vram(), sizeof ref);
+        else
+            CHECK(!memcmp(ref, gpu_vram(), sizeof ref), "truecolor: native VRAM changed");
+        gpu_render_display(out[t], &w, &h);
+    }
+    for (t = 0; t < 2; t++) {   /* red levels along row 20 of the gouraud triangle (red to green) */
+        static uint8_t seen[256];
+        int levels = 0;
+        memset(seen, 0, sizeof seen);
+        for (x = 20 * n; x < 150 * n; x++) {
+            const uint32_t r = (out[t][20 * n * w4 + x] >> 16) & 0xFFu;
+            levels += !seen[r];
+            seen[r] = 1;
+        }
+        CHECK(t ? levels > 64 : levels <= 32, "truecolor %d: %d red levels in the gradient", t, levels);
+    }
+    for (y = 0; y < h4; y++)    /* the sprite, the copy, the fill: as without */
+        for (x = 0; x < w4; x++) {
+            const int nx = x / n, ny = y / n;
+            if ((ny >= 215 && ny < 231 && ((nx >= 100 && nx < 116) || (nx >= 250 && nx < 266))) ||
+                (nx >= 288 && nx < 304 && ny < 64))
+                other += out[0][y * w4 + x] != out[1][y * w4 + x];
+        }
+    CHECK(other == 0, "truecolor: %ld sprite/copy/fill pixels changed", other);
+    g_truecolor = 0;
+    gpu_set_upscale(1);
+    free(out[0]);
+    free(out[1]);
+}
+
 /* 1:1 textured quad, marker colour just outside its UV range: at every scale the upscaled
  * copy must be the native picture enlarged, never showing the marker */
 static void test_upscale_texels(void)
@@ -1897,6 +1942,7 @@ int main(int argc, char **argv)
     write_bmp(disp_path, img, w, h);
 
     test_upscale();
+    test_truecolor();
     test_upscale_texels();
     g_pgxp_cracks = 1;
     test_pgxp();

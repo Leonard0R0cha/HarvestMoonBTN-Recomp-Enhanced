@@ -320,6 +320,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `depthtest` | `1` | a depth test as DuckStation's PGXP depth buffer: solid 3D isn't drawn where something drawn before it is nearer (the ground over the bamboo shoot, shutter edges, step cracks); 2D objects keep the game's order; `0` = the game's order everywhere (needs `pgxp`) |
 |  | `precisecull` | with `pgxp` | `0` = cull thin faces on whole pixels as the console does (table legs and lamp bases lose a side); the game sees it, so recordings and co-op carry it |
 |  | `perspective` | `1` | `1` = perspective-correct textures (needs `pgxp`) |
+|  | `truecolor` | `1` | `1` = true colour: the lighting on 3D models is shaded in 8 bits a channel, smooth instead of in 5-bit steps and not dithered ([true colour](docs/GRAPHICS.md#true-colour-truecolor)); `0` = as the console (needs `upscale` 2+) |
 |  | `widescreen` | `16:9` | `off`, `16:9`, `16:10` or `21:9`: wider 3D view; with `upscale` 2+ the HUD and 2D objects keep their shape and the title screen and menus fill the screen |
 |  | `interp` | `1` | `1` = 60 fps camera: the camera and the 3D scenery move every VBlank while the game runs at 30 (needs `pgxp`; 3 extra CPU threads, shows 30 pictures a second where the PC can't keep up) |
 |  | `texturepack` | `0` | `1` = draw 2D sprites (people, animals, field objects, text, HUD) with the replacement images in `textures/` next to the game ([texture packs](docs/GRAPHICS.md#texture-packs); needs `upscale` 2+) |

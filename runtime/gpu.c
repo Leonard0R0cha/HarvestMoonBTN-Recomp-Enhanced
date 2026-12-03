@@ -162,6 +162,7 @@ typedef struct {
     uint16_t *tag;                  /* upscaled copy: per pixel, what drew it last (see under) */
     double *qpl;                    /* ... per tag, a 3D polygon's plane of 1/w over native pixels (seams) */
     double dnear;                   /* experiment (HMBTN_DEPTHTEST): depth test, 0 = off (see plot_t) */
+    uint16_t *lo;                   /* upscaled copy, true colour: per pixel, the bits below the 15 (tc_store) */
 } Target;
 /* Depth test layers (as DuckStation's PGXP depth buffer): the game draws back to front, so a solid 3D
  * polygon at least DT_LAYER farther on average than the one before starts a new layer (the next frame,
@@ -236,6 +237,7 @@ int g_pgxp, g_pgxp_persp;
 int g_pgxp_cracks;                  /* close the cracks between models (under, seams); before gpu_set_upscale */
 #if !defined(GPU_REPLAY) && !defined(GPU_BAND) && !defined(GPU_VIEW2)
 double g_depth_margin;              /* the depth test's margin (0: off), one for every copy of the GPU */
+int g_truecolor;                    /* shading in 8 bits a channel in the upscaled copy (tc_store) */
 #endif
 uint32_t g_gp0_addr = 0xFFFFFFFFu;
 #if !defined(GPU_REPLAY) && !defined(GPU_BAND) && !defined(GPU_VIEW2)
@@ -712,6 +714,37 @@ static inline uint32_t modulate(uint32_t t, uint32_t r, uint32_t g, uint32_t b,
          | ((uint32_t)lut[(((t >> 10) & 0x1Fu) * b) >> 4] << 10);
 }
 
+/* True colour (g_truecolor): the upscaled copy keeps a shaded pixel's channels in 8 bits, not the
+ * console's 5, so lighting gradients come out smooth instead of in steps (as DuckStation's True Color).
+ * Target.lo holds per pixel the 3 bits below each channel's 5 (bits 0-8) and 7 bits worked out from
+ * its 15-bit colour (TC_CHECK): whatever else is drawn there later leaves lo as it is, and the check
+ * no longer matches (1 in 128 still do: off by less than one 5-bit step). Not dithered. Only the
+ * upscaled copy: the native VRAM the game reads is drawn as before. */
+#define TC_CHECK(c) (((((c) ^ ((c) >> 7) ^ ((c) >> 14)) & 0x7Fu)) << 9)
+
+static inline uint32_t tc_chan(uint32_t v, uint32_t *lo, int sh)
+{
+    v = v > 255u ? 255u : v;
+    *lo |= (v & 7u) << sh;
+    return v >> 3;
+}
+
+/* modulate with true colour: the 15-bit colour undithered (as NO_DITHER_LUT), its low bits in *lo */
+static inline uint32_t modulate_tc(uint32_t t, uint32_t r, uint32_t g, uint32_t b, uint32_t *lo)
+{
+    *lo = 0;
+    return tc_chan(((t & 0x1Fu) * r) >> 4, lo, 0) | tc_chan((((t >> 5) & 0x1Fu) * g) >> 4, lo, 3) << 5 |
+           tc_chan((((t >> 10) & 0x1Fu) * b) >> 4, lo, 6) << 10;
+}
+
+/* after plot_t drew rgb (opaque) at x, y: its low bits, if it was drawn (not masked or hidden) */
+static inline void tc_store(const Target *t, uint32_t x, uint32_t y, uint32_t rgb, uint32_t lo)
+{
+    const uint32_t i = ((y & t->ym) << t->sh) | (x & t->xm);
+    if ((t->buf[i] & 0x7FFFu) == rgb)
+        t->lo[i] = (uint16_t)(lo | TC_CHECK(rgb));
+}
+
 static inline uint32_t blend_px(uint32_t bk, uint32_t fr, int mode)
 {
     int32_t br = (int32_t)(bk & 31u), bg = (int32_t)((bk >> 5) & 31u), bb = (int32_t)((bk >> 10) & 31u);
@@ -1041,6 +1074,8 @@ static void up_refresh(void)
         }
     if (TH.tag)
         memset(TH.tag, 0, ((size_t)1 << (2 * TH.sh - 1)) * sizeof *TH.tag);
+    if (TH.lo)
+        memset(TH.lo, 0, ((size_t)1 << (2 * TH.sh - 1)) * sizeof *TH.lo);
 }
 
 /* 480i with drawing to the displayed field disabled: lines of the field
@@ -1115,6 +1150,7 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
     const uint32_t tp_x = S.tp_x, tp_y = S.tp_y;
     const uint16_t *const vram = tex_vram, *const clut = tex_clut;
     const TexImage *const rep = tex_rep;    /* a 3D texture pack image (rep3_sample) */
+    const int tlo = t->lo && !und;          /* true colour */
     const int32_t lim[4] = { pp->umin, pp->umax, pp->vmin, pp->vmax };
     float fu = 0.0f, fv = 0.0f, fr = 0.0f;
 #ifdef __SSE2__
@@ -1192,9 +1228,12 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
             tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al), tx);
         }
         if (tx) {
-            uint32_t rgb;
+            uint32_t rgb, lo = 0;
             if (c->raw) {
                 rgb = tx & 0x7FFFu;
+            } else if (tlo) {
+                rgb = c->gouraud ? modulate_tc(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24, &lo)
+                                 : modulate_tc(tx, c->flat_r, c->flat_g, c->flat_b, &lo);
             } else if (c->gouraud) {
                 rgb = modulate(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24,
                                c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
@@ -1204,8 +1243,11 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
             }
             if (al < 255)
                 plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al);
-            else
+            else {
                 plot_t(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und);
+                if (tlo && !c->raw && !((tx & 0x8000u) && c->blend >= 0))
+                    tc_store(t, (uint32_t)x, y, rgb, lo);
+            }
         }
         ig.r += d->dx.r;
         ig.g += d->dx.g;
@@ -1223,6 +1265,7 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
     uint32_t y;
     uint16_t *const tg = t->tag;
     const uint16_t tagv = cur_tag;
+    const int tlo = t->lo && !und;          /* true colour */
 
     if (line_skip(yi / t->n))
         return;
@@ -1283,9 +1326,12 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
             else if (rep)
                 tx = rep_mix(rep_fetch(rep, ig.u + hu, ig.v + hv), tx);
             if (tx) {
-                uint32_t rgb;
+                uint32_t rgb, lo = 0;
                 if (c->raw) {
                     rgb = tx & 0x7FFFu;
+                } else if (tlo) {
+                    rgb = c->gouraud ? modulate_tc(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24, &lo)
+                                     : modulate_tc(tx, c->flat_r, c->flat_g, c->flat_b, &lo);
                 } else if (c->gouraud) {
                     rgb = modulate(tx, ig.r >> 24, ig.g >> 24, ig.b >> 24,
                                    c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
@@ -1295,8 +1341,11 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
                 }
                 if (al < 255)
                     plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al);
-                else
+                else {
                     plot_t(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und);
+                    if (tlo && !c->raw && !((tx & 0x8000u) && c->blend >= 0))
+                        tc_store(t, (uint32_t)x, y, rgb, lo);
+                }
             }
             ig.u += d->dx.u;
             ig.v += d->dx.v;
@@ -1308,13 +1357,15 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
         const uint8_t (*drow)[512] = dither_lut[(y / (uint32_t)t->n) & 3u];
         for (; w > 0; w--, x++) {
             uint32_t r = ig.r >> 24, g = ig.g >> 24, b = ig.b >> 24, rgb;
-            if (c->dither) {
+            if (c->dither && !tlo) {
                 const uint8_t *l = drow[t->dcol[(uint32_t)x & 4095u]];
                 rgb = (uint32_t)l[r] | ((uint32_t)l[g] << 5) | ((uint32_t)l[b] << 10);
             } else {
                 rgb = (r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10);
             }
             plot_t(t, (uint32_t)x, y, rgb, 0, c->blend, tg, tagv, und);
+            if (tlo && c->blend < 0)
+                tc_store(t, (uint32_t)x, y, rgb, (r & 7u) | (g & 7u) << 3 | (b & 7u) << 6);
             ig.r += d->dx.r;
             ig.g += d->dx.g;
             ig.b += d->dx.b;
@@ -3857,6 +3908,7 @@ typedef struct {
     Target th;
     const uint16_t *src;
     const uint16_t *src_tag;
+    const uint16_t *src_lo;
     uint32_t y0, y1;
     int32_t band[INTERP_WORKERS + 1];   /* worker k draws VRAM rows band[k] .. band[k + 1] */
     Up3Set up3;
@@ -3885,6 +3937,8 @@ void GPU_REPLAY_RUN(const InterpJob *j, int32_t y0, int32_t y1)
         memcpy(&j->th.buf[row], &j->src[row], (size_t)1024 * (size_t)j->th.n * sizeof(uint16_t));
         if (j->th.tag)
             memcpy(&j->th.tag[row], &j->src_tag[row], (size_t)1024 * (size_t)j->th.n * sizeof *j->th.tag);
+        if (j->th.lo)
+            memcpy(&j->th.lo[row], &j->src_lo[row], (size_t)1024 * (size_t)j->th.n * sizeof *j->th.lo);
     }
     clock_t t1 = clock();
     memcpy(S.vram, j->vram, sizeof S.vram);
@@ -3970,6 +4024,7 @@ static Camera cam_cur;
 static InterpJob *job;
 static uint16_t *interp_buf;        /* the in-between picture: a scratch copy of the upscaled VRAM */
 static uint16_t *interp_tags;       /* and of its tags (Target.tag) */
+static uint16_t *interp_lo;         /* and of its true colour (Target.lo) */
 static double *interp_qpl;          /* and its planes (Target.qpl) */
 static uint32_t job_gen;            /* the next frame the in-between picture is made for */
 static int since_flip, last_y = -1, disp_y[2] = { -1, -1 }, ilog;
@@ -4054,7 +4109,8 @@ void gpu_interp_enable(void)
     job = malloc(sizeof *job);
     interp_buf = TH.buf ? malloc(((size_t)1 << (2 * TH.sh - 1)) * sizeof(uint16_t)) : NULL;   /* Vulkan: its own */
     interp_tags = TH.tag ? malloc(((size_t)1 << (2 * TH.sh - 1)) * sizeof *interp_tags) : NULL;
-    g_interp = frec && job && (interp_buf || VK_ON) && (interp_tags || !TH.tag);
+    interp_lo = TH.lo ? malloc(((size_t)1 << (2 * TH.sh - 1)) * sizeof *interp_lo) : NULL;
+    g_interp = frec && job && (interp_buf || VK_ON) && (interp_tags || !TH.tag) && (interp_lo || !TH.lo);
     ilog = getenv("HMBTN_INTERP_LOG") != NULL;
     interp_qpl = TH.qpl ? calloc(0x4000 * 6, sizeof *interp_qpl) : NULL;
     g_interp = g_interp && (interp_qpl || !TH.tag);
@@ -4085,7 +4141,7 @@ int gpu_render_interp(uint32_t *out, int *w, int *h)
 {
     GpuDisplay d;
     uint32_t disp_saved;
-    uint16_t *hb, *ht;
+    uint16_t *hb, *ht, *hl;
     double *hq;
     int b;
 
@@ -4114,9 +4170,11 @@ int gpu_render_interp(uint32_t *out, int *w, int *h)
     hb = TH.buf;
     ht = TH.tag;
     hq = TH.qpl;
+    hl = TH.lo;
     TH.buf = interp_buf;
     TH.tag = interp_tags;
     TH.qpl = interp_qpl;
+    TH.lo = interp_lo;
     disp_saved = S.disp_y;              /* the next frame's buffer, from the in-between picture */
     S.disp_y = (uint32_t)disp_y[!b];
     gpu_render_display(out, w, h);
@@ -4124,6 +4182,7 @@ int gpu_render_interp(uint32_t *out, int *w, int *h)
     TH.buf = hb;
     TH.tag = ht;
     TH.qpl = hq;
+    TH.lo = hl;
     return 1;
 }
 
@@ -4199,8 +4258,10 @@ int gpu_interp_prepare(void)
     job->th.buf = interp_buf;
     job->th.tag = interp_tags;
     job->th.qpl = interp_qpl;
+    job->th.lo = interp_lo;
     job->src = TH.buf;
     job->src_tag = TH.tag;
+    job->src_lo = TH.lo;
     job->y0 = (uint32_t)disp_y[!b] * (uint32_t)TH.n;
     job->y1 = (uint32_t)(disp_y[!b] + d.height) * (uint32_t)TH.n;
     for (k = 1; k < INTERP_WORKERS; k++)
@@ -4590,6 +4651,8 @@ void gpu_get_display(GpuDisplay *d)
 
 /* 15-bit VRAM colour -> 0xFFRRGGBB (5 bits widened to 8: v << 3 | v >> 2) */
 static uint32_t rgb_lut[32768];
+/* true colour: a channel's 8 bits (its 5 and the 3 below them) -> 0..255, as rgb_lut's (248: 31) */
+static uint8_t tc_lut[256];
 
 static void build_rgb_lut(void)
 {
@@ -4601,13 +4664,22 @@ static void build_rgb_lut(void)
         b = (b << 3) | (b >> 2);
         rgb_lut[p] = 0xFF000000u | (r << 16) | (g << 8) | b;
     }
+    for (p = 0; p < 256; p++)
+        tc_lut[p] = (uint8_t)(p >= 248u ? 255u : (p * 255u + 124u) / 248u);
 }
 
-static void convert_row(uint32_t *o, const uint16_t *row, int n)
+static void convert_row(uint32_t *o, const uint16_t *row, const uint16_t *lo, int n)
 {
     int x;
-    for (x = 0; x < n; x++)
-        o[x] = rgb_lut[row[x] & 0x7FFFu];
+    for (x = 0; x < n; x++) {
+        const uint32_t c = row[x] & 0x7FFFu, l = lo ? lo[x] : 0;
+        if (!lo || (l & 0xFE00u) != TC_CHECK(c))
+            o[x] = rgb_lut[c];
+        else
+            o[x] = 0xFF000000u | (uint32_t)tc_lut[(c & 31u) << 3 | (l & 7u)] << 16 |
+                   (uint32_t)tc_lut[((c >> 5) & 31u) << 3 | ((l >> 3) & 7u)] << 8 |
+                   tc_lut[((c >> 10) & 31u) << 3 | ((l >> 6) & 7u)];
+    }
 }
 
 
@@ -4661,10 +4733,11 @@ void gpu_render_display(uint32_t *out, int *w, int *h)
         if (g_pgxp && TH.tag && g_pgxp_cracks && n1 == *w)
             seam_pass(x0, d.vram_y * n, *w, *h);
         for (y = 0; y < *h; y++) {
-            const uint16_t *row = &TH.buf[(uint32_t)((d.vram_y * n + y) % (512 * n)) << TH.sh];
+            const uint32_t r = (uint32_t)((d.vram_y * n + y) % (512 * n)) << TH.sh;
+            const uint16_t *row = &TH.buf[r], *lo = TH.lo ? &TH.lo[r] : NULL;
             uint32_t *o = out + (size_t)y * (size_t)*w;
-            convert_row(o, row + x0, n1);
-            convert_row(o + n1, row, *w - n1);
+            convert_row(o, row + x0, lo ? lo + x0 : NULL, n1);
+            convert_row(o + n1, row, lo, *w - n1);
         }
         return;
     }
@@ -4739,10 +4812,12 @@ void gpu_set_upscale(int n)
     free(TH.buf);
     free(TH.tag);
     free(TH.qpl);
+    free(TH.lo);
     free(seam_snap);
     TH.buf = NULL;
     TH.tag = NULL;
     TH.qpl = NULL;
+    TH.lo = NULL;
     seam_snap = NULL;
 #if VK_MAIN
     TH.n = g_vk;        /* Vulkan's scale, for the sprites' moves (sprite_coord) */
@@ -4765,6 +4840,7 @@ void gpu_set_upscale(int n)
         TH.qpl = NULL;
         return;
     }
+    TH.lo = g_truecolor ? (uint16_t *)calloc((size_t)1 << (2 * sh - 1), sizeof(uint16_t)) : NULL;  /* none: 15 bits */
     TH.sh = sh;
     TH.xm = (1u << sh) - 1u;
     TH.ym = (1u << (sh - 1u)) - 1u;

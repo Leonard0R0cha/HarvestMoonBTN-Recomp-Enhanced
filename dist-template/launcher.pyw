@@ -80,6 +80,7 @@ OPTIONS = [
     ('video', 'video', 'widescreen', 'choice:off|16:9|16:10|21:9'),
     ('video', 'video', 'pgxp', 'bool'),
     ('video', 'video', 'perspective', 'bool'),
+    ('video', 'video', 'truecolor', 'bool:1'),
     ('video', 'video', 'interp', 'bool'),
     ('video', 'video', 'vsync', 'bool:1'),
     ('video', 'video', 'texturepack', 'bool'),
@@ -153,7 +154,7 @@ _PAD_GROUPS = [('dpad', ['up', 'down', 'left', 'right']), ('face', ['cross', 'ci
                ('shoulders', ['l1', 'r1', 'l2', 'r2']), ('menu', ['start', 'select', 'fastforward'])]
 OPTION_GROUPS = {
     'video': [('g_render', False, ['renderer', 'upscale', 'drawthreads', 'widescreen']),
-              ('g_quality', False, ['pgxp', 'perspective', 'ssaa', 'interp', 'vsync']),
+              ('g_quality', False, ['pgxp', 'perspective', 'truecolor', 'ssaa', 'interp', 'vsync']),
               ('g_window', False, ['fullscreen', 'scale', 'scaling', 'crt', 'aspect43']),
               ('g_textures', False, ['texturepack', 'portraits', 'smoothsprites', 'dumptextures',
                                              'texturepack3d', 'dumptextures3d'])],
@@ -295,6 +296,7 @@ REQUIRES = {
     'perspective': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'interp': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'drawthreads': (_up2, 'need_up2'),
+    'truecolor': (_up2, 'need_up2'),
     'ssaa': (lambda v: v('renderer') == 'vulkan' and v('upscale') in ('2', '3', '4'), 'need_vk_up4'),
     'texturepack': (_up2, 'need_up2'),
     'portraits': (_up2, 'need_up2'),
@@ -328,6 +330,8 @@ TEXT = {
                         'the textures folder (the 3D world: 3D texture pack). See docs/GRAPHICS.md.'),
         'portraits': ('Redrawn portraits', "Characters' faces in conversations drawn anew in high resolution "
                       '(the images in textures/portraits). Off: the original portraits.'),
+        'truecolor': ('True colour', 'Lighting on 3D models shaded smoothly (8 bits a colour, not the '
+                      "console's 5): no steps or dither dots. Off: as the console."),
         'smoothsprites': ('Smooth pack images', 'Texture pack images drawn smooth where they are scaled, edges '
                           'too. Off: their pixels as they are (pixel art).'),
         'dumptextures': ('Dump textures', 'Writes each sprite texture the game shows to textures/dump, '
@@ -441,6 +445,8 @@ TEXT = {
                         'imagens da pasta textures (o mundo 3D: pacote de texturas 3D). Veja docs/GRAPHICS.md.'),
         'portraits': ('Retratos redesenhados', 'Rostos dos personagens nas conversas redesenhados em alta '
                       'resolução (as imagens de textures/portraits). Desligado: os retratos originais.'),
+        'truecolor': ('Cor verdadeira', 'A iluminação dos modelos 3D sombreada suave (8 bits por cor, não os 5 '
+                      'do console): sem degraus nem pontos de pontilhado. Desligado: como no console.'),
         'smoothsprites': ('Suavizar imagens do pacote', 'As imagens do pacote de texturas desenhadas suaves quando '
                           'são ampliadas, bordas também. Desligado: os pixels como são (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Grava cada textura de sprite que o jogo mostra em textures/dump, '
@@ -555,6 +561,8 @@ TEXT = {
                         'imágenes de la carpeta textures (el mundo 3D: paquete de texturas 3D). Ver docs/GRAPHICS.md.'),
         'portraits': ('Retratos redibujados', 'Las caras de los personajes en las conversaciones redibujadas en '
                       'alta resolución (las imágenes de textures/portraits). Desactivado: los retratos originales.'),
+        'truecolor': ('Color verdadero', 'La iluminación de los modelos 3D sombreada suave (8 bits por color, no '
+                      'los 5 de la consola): sin escalones ni puntos de tramado. Desactivado: como en la consola.'),
         'smoothsprites': ('Suavizar imágenes del paquete', 'Las imágenes del paquete de texturas dibujadas suaves '
                           'al escalarlas, bordes incluidos. Desactivado: los píxeles tal cual (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Guarda cada textura de sprite que el juego muestra en textures/dump, '

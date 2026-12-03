@@ -16,6 +16,7 @@
 extern "C" void log_msg(int level, const char *fmt, ...);
 extern "C" int g_pgxp_persp, g_pgxp_cracks;
 extern "C" double g_depth_margin;
+extern "C" int g_truecolor;
 
 using namespace Vulkan;
 using namespace PSX;
@@ -208,6 +209,7 @@ extern "C" int vkr_init(int s, int aa)
 		return 0;
 	renderer->set_adaptive_smoothing(false);
 	renderer->set_filter_mode(Renderer::FilterMode::NearestNeighbor);
+	renderer->truecolor = g_truecolor;
 	renderer->set_draw_rect({ 0, 0, 0, 0 });
 	renderer->set_texture_window({ 0xFF, 0xFF, 0, 0 });
 	renderer->toggle_display(true);
@@ -1291,6 +1293,7 @@ static void use(int k)
 		Renderer *r = renderers[k] = new Renderer(*device, rs, 1, nullptr);
 		r->set_adaptive_smoothing(false);
 		r->set_filter_mode(Renderer::FilterMode::NearestNeighbor);
+		r->truecolor = g_truecolor;
 		r->set_draw_rect({ 0, 0, 0, 0 });
 		r->set_texture_window({ 0xFF, 0xFF, 0, 0 });
 		r->toggle_display(true);
