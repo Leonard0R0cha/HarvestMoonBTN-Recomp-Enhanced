@@ -1221,10 +1221,11 @@ static inline __attribute__((always_inline)) void span(const Target *t, const Po
         }
         const TexImage *const rep = tex_rep;
         const int smooth = rep && rep_smooth(rep);
-        /* smooth: the image pixels a target pixel covers across (the larger of its steps along x and y) */
+        /* smooth: the image pixels a target pixel covers across (the larger of its steps along x and y;
+         * signed: a mirrored sprite steps back, which unsigned is ~4e9 texels and picks the 1x1 mip) */
         const float foot = !smooth ? 1.0f :
-            fmaxf(fmaxf(fabsf((float)d->dx.u), fabsf((float)d->dy.u)) * rep_su,
-                  fmaxf(fabsf((float)d->dx.v), fabsf((float)d->dy.v)) * rep_sv) * (1.0f / 16777216.0f);
+            fmaxf(fmaxf(fabsf((float)(int32_t)d->dx.u), fabsf((float)(int32_t)d->dy.u)) * rep_su,
+                  fmaxf(fabsf((float)(int32_t)d->dx.v), fabsf((float)(int32_t)d->dy.v)) * rep_sv) * (1.0f / 16777216.0f);
         const uint32_t hu = (uint32_t)((int32_t)(d->dx.u + d->dy.u) / 2), hv = (uint32_t)((int32_t)(d->dx.v + d->dy.v) / 2);
         for (; w > 0; w--, x++) {
             uint32_t tx = tex_fetch(ig.u >> 24, ig.v >> 24), al = 255;
