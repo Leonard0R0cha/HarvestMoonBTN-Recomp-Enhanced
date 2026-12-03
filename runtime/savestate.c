@@ -39,7 +39,7 @@
 
 void view2_gpu_load_state(const void *src);
 
-#define MAGIC "HMBTNSS1"
+#define MAGIC "HMBTNSS2"               /* 1: the same without the game's language */
 #define SAVELOAD_FUNC 0x8012E15Cu       /* a function of the save / load screens' overlay */
 #define WAIT_FRAMES 300                 /* a request not done by then: the game is busy (a load) */
 
@@ -55,7 +55,22 @@ typedef struct {
     uint32_t build, nparts;
     int64_t saved_at;                   /* time() */
     uint64_t frame;
+    int32_t lang, pad;                  /* g_game_lang; -1: a version 1 file (it hasn't it) */
 } Head;
+#define HEAD_V1 32                      /* the head of a version 1 file: up to frame */
+
+/* A state from another language's game (the launcher keeps them all in one folder, with one states/)
+ * would bring that game's RAM and VRAM: its font, its menus' texts. A version 1 file says not which
+ * one: its executable's code in RAM (80010000-8003FFFF, which the translations patch) is compared. */
+#define CODE_LO 0x10000u
+#define CODE_HI 0x40000u
+
+static int read_head(FILE *f, Head *h) {
+    memset(h, 0, sizeof *h);
+    if (fread(h, HEAD_V1, 1, f) != 1) return 0;
+    if (!memcmp(h->magic, "HMBTNSS1", 8)) { h->lang = -1; return 1; }
+    return !memcmp(h->magic, MAGIC, 8) && fread(&h->lang, 8, 1, f) == 1;
+}
 typedef struct { char name[32]; uint32_t n; } Entry;
 
 static int want = -1, want_load;        /* the slot asked for (-1: none), a load */
@@ -145,6 +160,7 @@ static int write_state(int s) {
     h.nparts = (uint32_t)nparts;
     h.saved_at = (int64_t)time(NULL);
     h.frame = frame_count();
+    h.lang = g_game_lang;
     int ok = fwrite(&h, sizeof h, 1, f) == 1;
     for (int i = 0; i < nparts && ok; i++) {
         Entry e;
@@ -171,8 +187,8 @@ static int read_state(int s, Head *h) {
     FILE *f = fopen(path, "rb");
     if (!f) return SS_EMPTY;
     int st = SS_NONE;
-    if (fread(h, sizeof *h, 1, f) != 1 || memcmp(h->magic, MAGIC, 8)) st = SS_ERROR;
-    else if (h->nparts != (uint32_t)nparts) st = SS_OTHER;
+    if (!read_head(f, h)) st = SS_ERROR;
+    else if (h->nparts != (uint32_t)nparts || (h->lang >= 0 && h->lang != g_game_lang)) st = SS_OTHER;
     for (int i = 0; i < nparts && st == SS_NONE; i++) {
         Entry e;
         if (fread(&e, sizeof e, 1, f) != 1) st = SS_ERROR;
@@ -180,6 +196,9 @@ static int read_state(int s, Head *h) {
     }
     if (st == SS_NONE && fread(buf, 1, total, f) != total) st = SS_ERROR;
     fclose(f);
+    for (int i = 0; i < nparts && st == SS_NONE && h->lang < 0; i++)
+        if (part[i].p == (void *)g_ram && memcmp(buf + part[i].off + CODE_LO, g_ram + CODE_LO, CODE_HI - CODE_LO))
+            st = SS_OTHER;
     return st;
 }
 
@@ -227,11 +246,11 @@ int savestate_slot_info(int s, char *out, int n) {
         FILE *f = fopen(path, "rb");
         Head h;
         if (f) {
-            if (fread(&h, sizeof h, 1, f) == 1 && !memcmp(h.magic, MAGIC, 8)) {
+            if (read_head(f, &h)) {
                 time_t t = (time_t)h.saved_at;
                 struct tm *lt = localtime(&t);
                 if (lt) strftime(info[s], sizeof info[s], "%Y-%m-%d  %H:%M", lt);
-                if (h.build != netplay_build_id()) strncat(info[s], "  *", sizeof info[s] - strlen(info[s]) - 1);
+                if (h.build != netplay_build_id() || (h.lang >= 0 && h.lang != g_game_lang)) strncat(info[s], "  *", sizeof info[s] - strlen(info[s]) - 1);
             }
             fclose(f);
         }
