@@ -661,7 +661,8 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   # the wide greenhouse: a place to a field (8011E090) and a field to
                                   # its place (800D812C) in the new columns
                                   0x8011E090: 'if (gh_world_field(c)) return;',
-                                  0x800D812C: 'if (gh_bed_pos(c)) return;'}}
+                                  0x800D812C: 'if (gh_bed_pos(c)) return;',
+                                  0x800D806C: 'if (gh_field_ok(c)) return;'}}
 # The Harvest Sprites hired through the Chef (spritehire, runtime/sprites.c; a site hook runs after
 # its instruction): the talk's checks (8010DA04: +184 talked to once at 8010DB00, friendship >= 50
 # at 8010DB14, spring's sixth talk at 8010DC38), the hire menu (8010E6E8; the days question's answer after its jal at 8010E928, the

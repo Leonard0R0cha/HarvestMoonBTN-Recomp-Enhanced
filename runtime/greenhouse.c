@@ -173,6 +173,19 @@ int gh_world_field(CPU *c) {
     return 1;
 }
 
+/* 800D806C (column a0, row a1, a2 test the ground, grid a3): v0 0 a field to work (with a2 its
+ * floor polygon marked 8), 1 not. Its slot in the fields' table is row x 45 + column, which for
+ * the wide greenhouse's rows (19+) is not where they are (prim_slot): seeds fell on nothing. */
+int gh_field_ok(CPU *c) {
+    int col = (int16_t)c->r[4], row = (int16_t)c->r[5];
+    if ((int16_t)c->r[7] != 1 || row < GH_ROWS || !wide()) return 0;
+    if (col < 0 || col >= GH_COLS || row >= rows_now()) { c->r[2] = 1; return 1; }
+    if (!(int16_t)c->r[6]) { c->r[2] = 0; return 1; }
+    uint32_t prim = MEM_R32(prim_slot(col, row));
+    c->r[2] = prim && (MEM_R32(prim) & 8u) ? 0 : 1;
+    return 1;
+}
+
 /* 800C5134 (a tool's job, after the field it works out: base + the tool's step, a0 column and a1
  * row, the column also at sp+24; the base (the farmer's field) at 80128CC0 / CC2, the grid at CC4,
  * 1 the greenhouse's): in the wide greenhouse the step is taken across the room, so from the old

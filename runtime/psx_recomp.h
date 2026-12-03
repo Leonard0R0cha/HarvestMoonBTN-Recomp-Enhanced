@@ -335,6 +335,7 @@ int gh_world_field(CPU *c);                      /* ... the wide greenhouse's ne
 int gh_bed_pos(CPU *c);
 void gh_draw_pos(CPU *c);
 uint32_t gh_paint_slot(CPU *c, uint32_t slot);
+int gh_field_ok(CPU *c);                         /* ... a field to work in its rows */
 void gh_clear_wide(int stage);
 void gh_bed_xz(int i, int32_t *x, int32_t *z);
 uint32_t gh_fields(uint32_t n);
