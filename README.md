@@ -1,6 +1,6 @@
 # HMBTN ReFarmed — Harvest Moon: Back to Nature, native PC port
 <div style="display: flex; align-items: center; gap: 8px;">
-  <a href="https://recomplauncher.com/game/hmbtn-refarmed">
+  <a href="https://recomplauncher.com/game/hmbtn-refarmed" target="_blank" rel="noopener noreferrer">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg">
       <img alt="Get it on RecompLauncher" 
@@ -8,12 +8,11 @@
            height="40">
     </picture>
   </a>
-  <a href="https://discord.gg/DANpsThsZn">
+  <a href="https://discord.gg/DANpsThsZn" target="_blank" rel="noopener noreferrer">
     <img src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white&style=for-the-badge" 
          height="34" alt="Discord">
   </a>
 </div>
-
 <img width="1920" height="822" alt="1" src="https://github.com/user-attachments/assets/977fdead-5872-4fbe-9a4a-b2d8382c6ca4" />
 
 An unofficial, native **Windows and Linux** version of *Harvest Moon: Back to Nature*
