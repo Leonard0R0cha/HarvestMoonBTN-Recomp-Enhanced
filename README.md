@@ -1,10 +1,20 @@
 # HMBTN ReFarmed — Harvest Moon: Back to Nature, native PC port
+<div style="display: flex; align-items: center; gap: 8px;">
+  <a href="https://recomplauncher.com/game/hmbtn-refarmed">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg">
+      <img alt="Get it on RecompLauncher" 
+           src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" 
+           height="40">
+    </picture>
+  </a>
+  <a href="https://discord.gg/DANpsThsZn">
+    <img src="https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white&style=for-the-badge" 
+         height="34" alt="Discord">
+  </a>
+</div>
 
-[![Discord](https://img.shields.io/badge/Discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/DANpsThsZn)
-
-<a href="https://recomplauncher.com/game/hmbtn-refarmed"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
-
-![The farmhouse in widescreen at 4x resolution](https://github.com/d4rksp4rt4n/HMBTN-ReFarmed/releases/download/readme-media/farmhouse-16x9.png)
+<img width="1920" height="822" alt="1" src="https://github.com/user-attachments/assets/977fdead-5872-4fbe-9a4a-b2d8382c6ca4" />
 
 An unofficial, native **Windows and Linux** version of *Harvest Moon: Back to Nature*
 (PlayStation, USA, SLUS-01115), made by **static recompilation**: the game's original
