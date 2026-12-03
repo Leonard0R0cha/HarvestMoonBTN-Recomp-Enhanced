@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <dirent.h>
 
 static int g_fail, g_pass;
 int g_clock_draw;               /* fixes.c's, for HUD_BEGIN */
@@ -1712,6 +1713,133 @@ static void test_texpack(void)
     free(out);
 }
 
+/* 3D texture packs: a 4-bit image uploaded a row at a time at 640,0 (4 x 16 halfwords: 16 x 16
+ * texels), palette at 0,480; drawn on a 3D quad (PGXP depth on every corner) at native 20..52 */
+static void quad3d_at(uint32_t clut)
+{
+    static const int P[4][2] = { { 20, 20 }, { 52, 20 }, { 20, 52 }, { 52, 52 } };
+    const uint32_t UV[4] = { clut << 16, (0x000Au << 16) | 15u, 15u << 8, (15u << 8) | 15u };
+    int i;
+    fill(0, 0, 320, 240, 0);
+    for (i = 0; i < 4; i++)
+        gpu_pgxp_store(0x3000u + 4u * (uint32_t)i, xy(P[i][0], P[i][1]), 1, (float)P[i][0], (float)P[i][1], 100.0f);
+    gp0(0x2D000000);                                 /* textured quad, opaque, raw */
+    for (i = 0; i < 4; i++) {
+        gp0_at(xy(P[i][0], P[i][1]), 0x3000u + 4u * (uint32_t)i);
+        gp0(UV[i]);
+    }
+}
+static void quad3d(void) { quad3d_at(0x7800u); }
+
+/* upscaled pixels inside the quad (target 96..191) not of colour c (0: of none of rep's) */
+static long quad3d_bad(uint32_t *out, uint16_t c)
+{
+    long bad = 0;
+    int i, j, w, h;
+    gpu_render_display(out, &w, &h);
+    for (j = 96; j < 192; j++)
+        for (i = 96; i < 192; i++)
+            bad += c ? out[j * w + i] != argb15(c) : out[j * w + i] == argb15(rgb15(31, 0, 31));
+    return bad;
+}
+
+static void rm_dir_pngs(const char *dir)
+{
+    char path[300];
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL)
+        if (strstr(e->d_name, ".png")) {
+            snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+            remove(path);
+        }
+    if (d)
+        closedir(d);
+}
+
+static void test_texpack3d(void)
+{
+    static uint16_t ref[1024 * 512];
+    uint32_t *out = (uint32_t *)malloc((size_t)1024 * 512 * 16 * sizeof(uint32_t));
+    uint16_t img[4 * 16], pal[16], rep[32 * 32];
+    char name[300] = "";
+    unsigned long long u = 0;
+    unsigned int p = 0;
+    int i, n = 0, persp;
+    void *st = malloc(gpu_state_size());
+    DIR *d;
+    struct dirent *e;
+
+    for (i = 0; i < 16; i++)
+        pal[i] = i ? rgb15(i, 31 - i, 8) : 0;
+    for (i = 0; i < 64; i++) {                       /* every texel opaque (index 1..15) */
+        int x = i % 4 * 4, y = i / 4, k;
+        img[i] = 0;
+        for (k = 0; k < 4; k++)
+            img[i] |= (uint16_t)(((x + k + y) % 15 + 1) << (4 * k));
+    }
+    for (i = 0; i < 32 * 32; i++)
+        rep[i] = rgb15(31, 0, 31);
+    rm_dir_pngs("texpack_test/3d_dump");          /* (the test's own files: build/tests/texpack_test) */
+    rm_dir_pngs("texpack_test/3d");
+    gpu_set_upscale(4);
+    g_pgxp = 1;
+    g_smooth_sprites = 0;
+    screen_320();
+    upload(0, 480, 16, 1, pal);
+    texpack_dump3d_to("texpack_test/3d_dump");
+    for (i = 0; i < 16; i++)                          /* as the game does: a row at a time */
+        upload(640, i, 4, 1, img + 4 * i);
+    quad3d();
+
+    d = opendir("texpack_test/3d_dump");              /* one image: the 16 rows merged */
+    while (d && (e = readdir(d)) != NULL)
+        if (strstr(e->d_name, ".png")) {
+            n++;
+            snprintf(name, sizeof name, "%s", e->d_name);
+        }
+    if (d)
+        closedir(d);
+    CHECK(n == 1 && strstr(name, "-4-640-0-4x16.png") && sscanf(name, "%16llx-%8x", &u, &p) == 2,
+          "texpack3d: rows merged, dumped as one image (%d: %s)", n, name);
+    g_texdump3d = 0;
+    texpack_dump3d_to("texpack_test/3d");             /* the replacement: 2x, one colour */
+    *strstr(name, ".png") = 0;
+    texpack_dump3d(texpack_key3d(u, p, 4) ^ 1, name, 32, 32, rep);
+    g_texdump3d = 0;
+    CHECK(texpack_load3d("texpack_test/3d") == 1 && g_texpack3d && texpack_find3d(texpack_key3d(u, p, 4)),
+          "texpack3d: replacement loaded under its key");
+
+    for (persp = 0; persp < 2; persp++) {
+        g_pgxp_persp = persp;
+        g_texpack3d = 0;
+        quad3d();
+        memcpy(ref, gpu_vram(), sizeof ref);
+        CHECK(quad3d_bad(out, 0) == 0, "texpack3d: off: the game's texels (persp %d)", persp);
+        g_texpack3d = 1;
+        quad3d();
+        CHECK(!memcmp(ref, gpu_vram(), sizeof ref), "texpack3d: native VRAM unchanged (persp %d)", persp);
+        { long b = quad3d_bad(out, rep[0]); CHECK(b == 0, "texpack3d: drawn with the replacement (persp %d): %ld", persp, b); }
+    }
+    gpu_save_state(st);
+    upload(641, 5, 1, 1, img + 21);                   /* the same texel again: a hole in the image */
+    quad3d();
+    CHECK(quad3d_bad(out, 0) == 0, "texpack3d: an image written over is drawn as the game's");
+    gpu_load_state(st);                               /* the state's VRAM: found again by its name */
+    quad3d();
+    CHECK(quad3d_bad(out, rep[0]) == 0, "texpack3d: after a state load, found again at its named place");
+    pal[3] ^= 1;                                      /* another palette (one colour the image uses): another key */
+    upload(16, 480, 16, 1, pal);
+    quad3d_at(0x7801u);
+    CHECK(quad3d_bad(out, 0) == 0, "texpack3d: another palette is another image");
+
+    g_texpack3d = g_texdump3d = g_pgxp = g_pgxp_persp = 0;
+    g_smooth_sprites = 1;
+    gpu_set_upscale(1);
+    free(st);
+    free(out);
+}
+
 /* the frontend's (main.c) */
 void log_msg(int level, const char *fmt, ...) { (void)level; (void)fmt; }
 void fatal(const char *fmt, ...) { (void)fmt; printf("FATAL\n"); exit(1); }
@@ -1776,6 +1904,7 @@ int main(int argc, char **argv)
     test_pgxp_sprite();
     test_interp();
     test_texpack();
+    test_texpack3d();
 
     printf("%d passed, %d failed\n", g_pass, g_fail);
     free(img);

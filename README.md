@@ -326,6 +326,8 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `portraits` | `0` | `1` = draw the dialogue portraits with the redrawn images in `textures/portraits/` (same format as a texture pack, switched on and off on its own; needs `upscale` 2+; the launcher downloads them the first time) |
 |  | `smoothsprites` | `1` | `1` = texture pack images are smoothed where they are drawn scaled, their edges too (`0`: their pixels as they are, for pixel art); semi-transparent edges in an image are blended either way |
 |  | `dumptextures` | `0` | `1` = write each 2D sprite texture the game shows to `textures/dump/`, to draw a texture pack from (needs `upscale` 2+) |
+|  | `texturepack3d` | `0` | `1` = draw the 3D world (floors, walls, grass, water, furniture) with the replacement images in `textures/3d/` ([3D texture packs](docs/GRAPHICS.md#3d-texture-packs); needs `pgxp` and `upscale` 2+; costs the `cpu` renderer some speed) |
+|  | `dumptextures3d` | `0` | `1` = write each 3D world texture the game shows to `textures/dump/3d/`, to draw a 3D texture pack from (needs `pgxp` and `upscale` 2+) |
 |  | `p2view_upscale` | `auto` | resolution of farmer 2's window in local co-op; `1` is the lightest |
 | `[behaviour]` | `fastforward` | `1` | allow holding Tab (or L3) to fast-forward |
 |  | `fastcd` | `8` | shorter loading pauses: `1` = disc data 4× faster, `2` or more = that many times, `0` = original (music streaming is unaffected) |
@@ -356,7 +358,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 Command line options: `--fullscreen`, `--no-vsync`, `--scale N`, `--scaling MODE`, `--renderer cpu|vulkan`, `--upscale N`,
 `--drawthreads N`, `--pgxp`, `--crackfix`, `--perspective`, `--no-sprite-depth`, `--widescreen W:H`,
 `--interp` / `--no-interp`, `--texturepack` / `--no-texturepack`, `--portraits` / `--no-portraits`,
-`--dumptextures`, `--fastcd`, `--no-autoslot`, `--card N`, `--overclock N`, `--savedir DIR`,
+`--dumptextures`, `--texturepack3d` / `--no-texturepack3d`, `--dumptextures3d`, `--fastcd`, `--no-autoslot`, `--card N`, `--overclock N`, `--savedir DIR`,
 `--p2`, `--split`, `--p2view-upscale N`, `--host [PORT]`, `--join ADDRESS[:PORT]`, `--netdelay N`,
 `--verify-data`, `--log 0..4`, and a disc image or data pack path. Testing options are described in
 [docs/TECHNICAL.md](docs/TECHNICAL.md#testing-and-debugging).

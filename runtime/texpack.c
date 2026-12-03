@@ -13,10 +13,12 @@
 #define mkdir_one(p) mkdir(p, 0755)
 #endif
 
-int g_texpack, g_texdump, g_artfix;
-static TexImage *imgs;              /* sorted by key */
-static int nimgs;
-static char dump_dir[1024];
+int g_texpack, g_texdump, g_artfix, g_texpack3d, g_texdump3d;
+static TexImage *imgs, *imgs3;      /* sorted by key: 2D sprites', 3D polygons' (texpack_load3d) */
+static int nimgs, nimgs3;
+static TexHint *hints;              /* where the 3D images were in VRAM (their names), each once */
+static int nhints;
+static char dump_dir[1024], dump3_dir[1024];
 #define DUMPED_N (1 << 16)
 static uint64_t dumped[DUMPED_N];   /* keys written this session (open addressing, 0 = free) */
 static int ndumped;
@@ -44,6 +46,49 @@ const TexImage *texpack_find(uint64_t key)
     TexImage k;
     k.key = key;
     return nimgs ? bsearch(&k, imgs, (size_t)nimgs, sizeof *imgs, key_cmp) : NULL;
+}
+
+const TexImage *texpack_find3d(uint64_t key)
+{
+    TexImage k;
+    k.key = key;
+    return nimgs3 ? bsearch(&k, imgs3, (size_t)nimgs3, sizeof *imgs3, key_cmp) : NULL;
+}
+
+/* a 3D texture's key: its image (u), palette (pal) and texel size (4, 8 or 16 bits) */
+uint64_t texpack_key3d(uint64_t u, uint32_t pal, int bits)
+{
+    uint64_t k = u;
+    k = (k ^ pal) * 0x100000001B3ull;
+    k = (k ^ (uint32_t)bits) * 0x100000001B3ull;
+    return k;
+}
+
+/* A 3D texture's file name (no .png): <image>-<palette>-<bits>-<x>-<y>-<w>x<h>, x .. h where the image
+ * was in VRAM (halfwords). 1 if s is one. */
+static int name3d(const char *s, uint64_t *key, TexHint *h)
+{
+    unsigned long long u;
+    unsigned pal;
+    int bits, x, y, w, hh, n = 0;
+    if (strspn(s, "0123456789abcdefABCDEF") != 16 || s[16] != '-' ||
+        sscanf(s, "%16llx-%8x-%d-%d-%d-%dx%d%n", &u, &pal, &bits, &x, &y, &w, &hh, &n) != 7 ||
+        (strcmp(s + n, ".png") && strcmp(s + n, ".PNG")) || (bits != 4 && bits != 8 && bits != 16) ||
+        x < 0 || y < 0 || w < 1 || hh < 1 || x + w > 1024 || y + hh > 512)
+        return 0;
+    *key = texpack_key3d(u, pal, bits);
+    h->u = u;
+    h->x = (int16_t)x;
+    h->y = (int16_t)y;
+    h->w = (int16_t)w;
+    h->h = (int16_t)hh;
+    return 1;
+}
+
+const TexHint *texpack_hints3d(int *n)
+{
+    *n = nhints;
+    return hints;
 }
 
 static uint32_t be32(const uint8_t *p)
@@ -192,51 +237,78 @@ static void make_mips(TexImage *im)
     }
 }
 
-/* Reads every <key>.png (key: 16 hex digits) in dir and its folders (to keep a pack in parts, e.g.
- * textures/sprites), but dump (the dumped textures) and portraits (a pack of its own). Returns the
- * number of images there are. */
-int texpack_load(const char *dir)
+static void add_hint(const TexHint *h)
+{
+    int i;
+    for (i = 0; i < nhints; i++)
+        if (!memcmp(&hints[i], h, sizeof *h))
+            return;
+    hints = realloc(hints, (size_t)(nhints + 1) * sizeof *hints);
+    hints[nhints++] = *h;
+}
+
+/* Reads the images in dir and its folders (to keep a pack in parts, e.g. textures/sprites): with d3 0
+ * every <key>.png (key: 16 hex digits) but in dump (the dumped textures), portraits (a pack of its own)
+ * and 3d (the 3D textures'); with d3 1 every 3D texture's (name3d) into the 3D set, with d3 2 only
+ * their names' VRAM places (the dumped ones'). Returns the number of images in the set. */
+static int load_dir(const char *dir, int d3)
 {
     DIR *d = opendir(dir);
     struct dirent *e;
+    TexImage **set = d3 ? &imgs3 : &imgs;
+    int *n = d3 ? &nimgs3 : &nimgs;
     if (!d)
-        return nimgs;
+        return *n;
     while ((e = readdir(d))) {
         const char *s = e->d_name;
         char path[1200];
         struct stat st;
         TexImage im;
-        if (s[0] != '.' && strcmp(s, "dump") && strcmp(s, "portraits")) {
+        TexHint h;
+        if (s[0] != '.' && (d3 || (strcmp(s, "dump") && strcmp(s, "portraits") && strcmp(s, "3d")))) {
             snprintf(path, sizeof path, "%s/%s", dir, s);
             if (!stat(path, &st) && S_ISDIR(st.st_mode)) {
-                texpack_load(path);
+                load_dir(path, d3);
                 continue;
             }
         }
-        if (strlen(s) != 20 || strspn(s, "0123456789abcdefABCDEF") != 16 || (strcmp(s + 16, ".png") && strcmp(s + 16, ".PNG")))
+        if (d3 ? !name3d(s, &im.key, &h) :
+                 strlen(s) != 20 || strspn(s, "0123456789abcdefABCDEF") != 16 || (strcmp(s + 16, ".png") && strcmp(s + 16, ".PNG")))
             continue;
+        if (d3)
+            add_hint(&h);
+        if (d3 == 2 || (d3 ? texpack_find3d(im.key) : texpack_find(strtoull(s, NULL, 16))))
+            continue;                       /* the same key again (e.g. .png and .PNG): keep the first */
         snprintf(path, sizeof path, "%s/%s", dir, s);
         im.a = NULL;
         im.pc = NULL;
         if (!(im.px = png_load(path, &im.w, &im.h, &im.a, &im.pc)))
             continue;
-        im.key = strtoull(s, NULL, 16);
+        if (!d3)
+            im.key = strtoull(s, NULL, 16);
         im.thin = NULL;
         im.nmip = 0;
-        if (texpack_find(im.key)) {         /* the same key again (e.g. .png and .PNG): keep the first */
-            free(im.px);
-            free(im.a);
-            free(im.pc);
-            continue;
-        }
         make_mips(&im);
-        imgs = realloc(imgs, (size_t)(nimgs + 1) * sizeof *imgs);
-        imgs[nimgs++] = im;
-        qsort(imgs, (size_t)nimgs, sizeof *imgs, key_cmp);
+        *set = realloc(*set, (size_t)(*n + 1) * sizeof **set);
+        (*set)[(*n)++] = im;
+        qsort(*set, (size_t)*n, sizeof **set, key_cmp);
     }
     closedir(d);
+    return *n;
+}
+
+int texpack_load(const char *dir)
+{
+    load_dir(dir, 0);
     g_texpack = nimgs > 0;
     return nimgs;
+}
+
+int texpack_load3d(const char *dir)
+{
+    load_dir(dir, 1);
+    g_texpack3d = nimgs3 > 0;
+    return nimgs3;
 }
 
 int g_hd_images;
@@ -287,17 +359,40 @@ const uint16_t *texpack_thin(const TexImage *r, int rad)
     return out;
 }
 
+/* makes dir and its parents (dir: <exe folder>/textures/dump[/3d]) */
+static void mkdirs(const char *dir)
+{
+    char p[1024];
+    size_t i;
+    snprintf(p, sizeof p, "%s", dir);
+    for (i = 1; p[i]; i++)
+        if (p[i] == '/' || p[i] == '\\') {
+            char c = p[i];
+            p[i] = 0;
+            mkdir_one(p);
+            p[i] = c;
+        }
+    mkdir_one(p);
+}
+
 void texpack_dump_to(const char *dir)
 {
-    char parent[1024], *s;
     snprintf(dump_dir, sizeof dump_dir, "%s", dir);
-    snprintf(parent, sizeof parent, "%s", dir);
-    if ((s = strrchr(parent, '/')) != NULL || (s = strrchr(parent, '\\')) != NULL) {
-        *s = 0;
-        mkdir_one(parent);
-    }
-    mkdir_one(dir);
+    mkdirs(dir);
     g_texdump = 1;
+}
+
+void texpack_places3d(const char *dir)
+{
+    load_dir(dir, 2);
+}
+
+void texpack_dump3d_to(const char *dir)
+{
+    snprintf(dump3_dir, sizeof dump3_dir, "%s", dir);
+    mkdirs(dir);
+    load_dir(dir, 2);           /* the places of those dumped before (after a save state is loaded) */
+    g_texdump3d = 1;
 }
 
 static uint32_t crc_png(uint32_t c, const uint8_t *p, size_t n)
@@ -330,8 +425,9 @@ static void png_chunk(FILE *fp, const char *type, const uint8_t *d, size_t n)
 }
 
 /* Writes texels as <dump folder>/<key>.png (RGBA; texel 0 transparent, bit 15 not kept), once per key
- * and session, and not over a file that is there already. */
-void texpack_dump(uint64_t key, int w, int h, const uint16_t *px)
+ * and session, and not over a file that is there already; with name (a 3D texture's, name3d), as
+ * <3D dump folder>/<name>.png. */
+static void dump_png(uint64_t key, const char *name, int w, int h, const uint16_t *px)
 {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
     char path[1200];
@@ -346,7 +442,10 @@ void texpack_dump(uint64_t key, int w, int h, const uint16_t *px)
         return;
     dumped[s] = key;
     ndumped++;
-    snprintf(path, sizeof path, "%s/%016llx.png", dump_dir, (unsigned long long)key);
+    if (name)
+        snprintf(path, sizeof path, "%s/%s.png", dump3_dir, name);
+    else
+        snprintf(path, sizeof path, "%s/%016llx.png", dump_dir, (unsigned long long)key);
     if ((fp = fopen(path, "rb")) != NULL) {
         fclose(fp);
         return;
@@ -397,4 +496,14 @@ void texpack_dump(uint64_t key, int w, int h, const uint16_t *px)
     free(raw);
     free(z);
     LOGI("texture dumped: %s (%dx%d)", path, w, h);
+}
+
+void texpack_dump(uint64_t key, int w, int h, const uint16_t *px)
+{
+    dump_png(key, NULL, w, h, px);
+}
+
+void texpack_dump3d(uint64_t key, const char *name, int w, int h, const uint16_t *px)
+{
+    dump_png(key, name, w, h, px);
 }

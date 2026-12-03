@@ -269,6 +269,8 @@ typedef struct {
     int  artfix;                /* mend palettes the game ships broken (gpu.c art_fixes) */
     int  portraits;             /* redrawn dialogue portraits from textures/portraits/ (needs upscale >= 2) */
     int  dumptextures;          /* write 2D sprites' textures to textures/dump/ (needs upscale >= 2) */
+    int  texturepack3d;         /* replacement images for 3D polygons from textures/3d/ (needs upscale >= 2, pgxp) */
+    int  dumptextures3d;        /* write 3D polygons' textures to textures/dump/3d/ (needs upscale >= 2, pgxp) */
     int  hdimages;              /* pack images with more pixels than the picture (portraits) shown at the window's resolution */
     int  smoothsprites;         /* texture pack images filtered (bilinear) where they are scaled: smooth edges */
     int  ws_w, ws_h;            /* widescreen aspect W:H (e.g. 16:9), 0 = off */

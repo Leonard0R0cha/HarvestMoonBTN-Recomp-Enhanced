@@ -597,6 +597,8 @@ static inline uint32_t tex_fetch(uint32_t u, uint32_t v)
  * semi-transparent, e.g. shadows). */
 static const TexImage *tex_rep;
 static float rep_u0, rep_v0, rep_su, rep_sv;
+static int rep_3d;                  /* tex_rep is a 3D polygon's (texpack_poly3d): rep3_sample */
+static int32_t rep3_box[4];         /* ... the texels its image covers in the page, u0, v0, u1, v1 */
 
 static inline uint32_t rep_mix(uint32_t r, uint32_t t)
 {
@@ -680,6 +682,25 @@ static inline uint32_t rep_sample(const TexImage *r, float fx, float fy, float f
         *al = 255;
     const uint32_t c = (uint32_t)(cr / a + 0.5f) | (uint32_t)(cg / a + 0.5f) << 5 | (uint32_t)(cb / a + 0.5f) << 10;
     return c ? c : 0x0421u;             /* (0 would be see-through) */
+}
+
+/* 3D texture packs: the image r at the polygon's texel coordinates fu, fv (a pixel's, perspective-
+ * correct), kept in the polygon's UV range lim (umin, umax, vmin, vmax) and texture window as its
+ * texel is; foot: the image pixels a target pixel covers across; its alpha in *al */
+static inline uint32_t rep3_sample(const TexImage *r, float fu, float fv, float foot, const int32_t *lim, uint32_t *al)
+{
+    int32_t i;
+    fu = fminf(fmaxf(fu, (float)lim[0]), (float)lim[1] + 0.999f);
+    fv = fminf(fmaxf(fv, (float)lim[2]), (float)lim[3] + 0.999f);
+    i = (int32_t)fu;
+    fu = (float)(((uint32_t)i & S.tw_and_u) | S.tw_or_u) + (fu - (float)i);
+    i = (int32_t)fv;
+    fv = (float)(((uint32_t)i & S.tw_and_v) | S.tw_or_v) + (fv - (float)i);
+    fu = (fu - rep_u0) * rep_su;
+    fv = (fv - rep_v0) * rep_sv;
+    if (rep_smooth(r))
+        return rep_sample(r, fu, fv, foot, al);
+    return rep_at(r, fu, fv);
 }
 
 /* Texture colour modulation: (texel5 * colour8) >> 4, then dither/saturate. */
@@ -1093,10 +1114,14 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
     const uint32_t and_u = S.tw_and_u, or_u = S.tw_or_u, and_v = S.tw_and_v, or_v = S.tw_or_v;
     const uint32_t tp_x = S.tp_x, tp_y = S.tp_y;
     const uint16_t *const vram = tex_vram, *const clut = tex_clut;
+    const TexImage *const rep = tex_rep;    /* a 3D texture pack image (rep3_sample) */
+    const int32_t lim[4] = { pp->umin, pp->umax, pp->vmin, pp->vmax };
+    float fu = 0.0f, fv = 0.0f, fr = 0.0f;
 #ifdef __SSE2__
     /* four pixels at a time: the same sums one after the other, then the divisions and
      * conversions of all four at once (the same IEEE results as one by one) */
     int32_t qu[4], qv[4];
+    float qf[4], qg[4], qr[4];  /* (rep: the texel coordinates and 1 / q too) */
     int qn = 0;
     const __m128 half = _mm_set1_ps(1.0f / 2048), one = _mm_set1_ps(1.0f);
 #endif
@@ -1116,14 +1141,25 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
                 pv += dv;
                 pq += dq;
             }
-            __m128 rr = _mm_div_ps(one, _mm_loadu_ps(q));
-            _mm_storeu_si128((__m128i *)qu, _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(_mm_loadu_ps(a), rr), half)));
-            _mm_storeu_si128((__m128i *)qv, _mm_cvttps_epi32(_mm_add_ps(_mm_mul_ps(_mm_loadu_ps(b), rr), half)));
+            const __m128 rr = _mm_div_ps(one, _mm_loadu_ps(q));
+            const __m128 fa = _mm_mul_ps(_mm_loadu_ps(a), rr), fb = _mm_mul_ps(_mm_loadu_ps(b), rr);
+            _mm_storeu_si128((__m128i *)qu, _mm_cvttps_epi32(_mm_add_ps(fa, half)));
+            _mm_storeu_si128((__m128i *)qv, _mm_cvttps_epi32(_mm_add_ps(fb, half)));
+            if (rep) {
+                _mm_storeu_ps(qf, fa);
+                _mm_storeu_ps(qg, fb);
+                _mm_storeu_ps(qr, rr);
+            }
             qn = 4;
         }
         if (qn) {
             tu = qu[4 - qn];
             tv = qv[4 - qn];
+            if (rep) {
+                fu = qf[4 - qn];
+                fv = qg[4 - qn];
+                fr = qr[4 - qn];
+            }
             qn--;
         } else
 #endif
@@ -1131,6 +1167,9 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
             float r = 1.0f / pq;
             tu = (int32_t)(pu * r + (1.0f / 2048));
             tv = (int32_t)(pv * r + (1.0f / 2048));
+            fu = pu * r;
+            fv = pv * r;
+            fr = r;
             pu += du;
             pv += dv;
             pq += dq;
@@ -1146,6 +1185,12 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
             tx = clut[(row[(tp_x + (u >> 1)) & 1023u] >> ((u & 1u) << 3)) & 0xFFu];
         else
             tx = row[(tp_x + u) & 1023u];
+        uint32_t al = 255;
+        if (rep) {      /* the image pixels a target pixel covers: the larger of u's and v's steps */
+            const float foot = fmaxf(fmaxf(fabsf(du - fu * dq), fabsf((float)pp->u[2] - fu * (float)pp->q[2])) * rep_su,
+                                     fmaxf(fabsf(dv - fv * dq), fabsf((float)pp->v[2] - fv * (float)pp->q[2])) * rep_sv) * fr;
+            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al), tx);
+        }
         if (tx) {
             uint32_t rgb;
             if (c->raw) {
@@ -1157,7 +1202,10 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
                 rgb = modulate(tx, c->flat_r, c->flat_g, c->flat_b,
                                c->dither ? drow[t->dcol[(uint32_t)x & 4095u]] : NO_DITHER_LUT);
             }
-            plot_t(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und);
+            if (al < 255)
+                plot_alpha(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und, al);
+            else
+                plot_t(t, (uint32_t)x, y, rgb, tx & 0x8000u, (tx & 0x8000u) ? c->blend : -1, tg, tagv, und);
         }
         ig.r += d->dx.r;
         ig.g += d->dx.g;
@@ -1354,7 +1402,7 @@ static void draw_triangle(const Target *t, const PolyCtx *c, const TriVtx *a, co
 {
     int32_t cy0 = S.clip_y0 * t->n, cy1 = S.clip_y1 * t->n + t->n - 1;
     Persp ps;
-    const Persp *pp = (t->n > 1 && c->textured && g_pgxp_persp && !tex_rep && persp_setup(&ps, a, b, cc)) ? &ps : NULL;
+    const Persp *pp = (t->n > 1 && c->textured && g_pgxp_persp && (!tex_rep || rep_3d) && persp_setup(&ps, a, b, cc)) ? &ps : NULL;
     TriVtx v[3];
     unsigned cv;
     int core;
@@ -1718,6 +1766,9 @@ typedef struct {
     uint32_t tp_x, tp_y, tex_mode, tw_and_u, tw_or_u, tw_and_v, tw_or_v;
     int32_t clip_x0, clip_y0, clip_x1, clip_y1;
     uint32_t mask_set, mask_check, disp_mode, dfe, field;
+    const TexImage *rep;            /* tex_rep, rep_3d, rep_u0 .. rep_sv */
+    int rep3;
+    float ru0, rv0, rsu, rsv;
     uint16_t clut[256];
 } BandItem;
 
@@ -1763,6 +1814,12 @@ void GPU_BAND_RUN(const BandItem *ring, uint64_t from, uint64_t to, const Target
         S.dfe = it->dfe;
         S.field = it->field;
         tex_clut = it->clut;
+        tex_rep = it->rep;
+        rep_3d = it->rep3;
+        rep_u0 = it->ru0;
+        rep_v0 = it->rv0;
+        rep_su = it->rsu;
+        rep_sv = it->rsv;
         g_pgxp_persp = it->persp;
         cur_tag = it->tag;
         dt_clear = it->dclear;
@@ -1905,7 +1962,7 @@ static void band_native_draw(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
         }
 }
 
-static void band_push(const PolyCtx *c, const TriVtx *v, const TriVtx *u, int quad)
+static void band_push(const PolyCtx *c, const TriVtx *v, const TriVtx *u, int quad, const TexImage *rep, int rep3)
 {
     BandItem *it;
     if (bq_pub - band_min_done() >= BQ)
@@ -1937,6 +1994,12 @@ static void band_push(const PolyCtx *c, const TriVtx *v, const TriVtx *u, int qu
     it->disp_mode = S.disp_mode;
     it->dfe = S.dfe;
     it->field = S.field;
+    it->rep = rep;
+    it->rep3 = rep3;
+    it->ru0 = rep_u0;
+    it->rv0 = rep_v0;
+    it->rsu = rep_su;
+    it->rsv = rep_sv;
     if (c->textured) {
         /* the texture page it reads: 64, 128 or 256 halfwords wide, 256 lines */
         uint32_t w = S.tex_mode == 0 ? 64u : S.tex_mode == 1 ? 128u : 256u, i;
@@ -2006,6 +2069,137 @@ int gpu_threads(void)
 #define BAND_SYNC() ((void)0)
 #endif
 
+/* 3D texture packs: the images the game uploaded (GP0 A0h), each a rectangle of VRAM, by which the
+ * 3D polygons' textures are found (texpack_poly3d). The game uploads an image a row at a time: a row
+ * right below the image uploaded last, as wide, is more of it (as DuckStation's texture replacement
+ * does). Writing over an image later (an upload, a fill, a copy, drawing) makes a hole in it, or
+ * removes it when it covers it all or it has UP3_HOLES already: a polygon reading a hole is drawn
+ * as usual. Kept newest last; an in-between picture's redraw gets a copy (InterpJob). */
+#define UP3_N 1024
+#define UP3_HOLES 8
+typedef struct {
+    int32_t x, y, w, h;
+    uint64_t fnv;                   /* FNV-1a of w and the halfwords, row by row */
+    uint64_t id;                    /* the image's hash (fnv and h): texpack_key3d's u */
+    uint32_t serial;                /* new whenever it changes */
+    int nhole;
+    int16_t hole[UP3_HOLES][4];     /* x0, y0, x1, y1, inclusive */
+    uint16_t used4;                 /* the indices its texels use, read as 4-bit ones */
+    uint64_t used8[4];              /* ... as 8-bit ones */
+} Up3;
+typedef struct {
+    int n;
+    uint32_t serial, last;          /* last: the serial of the image the last upload made or grew */
+    Up3 e[UP3_N];
+} Up3Set;
+static Up3Set up3;
+static int up3_hit;                 /* the image texpack_poly3d found last */
+
+static void up3_remove(int i)
+{
+    memmove(&up3.e[i], &up3.e[i + 1], (size_t)(up3.n - i - 1) * sizeof *up3.e);
+    up3.n--;
+}
+
+/* VRAM x .. x + w - 1, y .. y + h - 1 written */
+static void up3_punch(int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    int32_t x1 = x + w - 1, y1 = y + h - 1;
+    int i;
+    if (!(g_texpack3d || g_texdump3d))
+        return;
+    for (i = up3.n - 1; i >= 0; i--) {
+        Up3 *e = &up3.e[i];
+        int32_t ex1 = e->x + e->w - 1, ey1 = e->y + e->h - 1;
+        if (x > ex1 || x1 < e->x || y > ey1 || y1 < e->y)
+            continue;
+        if ((x <= e->x && x1 >= ex1 && y <= e->y && y1 >= ey1) || e->nhole == UP3_HOLES) {
+            up3_remove(i);
+            continue;
+        }
+        e->hole[e->nhole][0] = (int16_t)(x > e->x ? x : e->x);
+        e->hole[e->nhole][1] = (int16_t)(y > e->y ? y : e->y);
+        e->hole[e->nhole][2] = (int16_t)(x1 < ex1 ? x1 : ex1);
+        e->hole[e->nhole][3] = (int16_t)(y1 < ey1 ? y1 : ey1);
+        e->nhole++;
+        e->serial = ++up3.serial;
+    }
+}
+
+/* VRAM x .. x + w - 1, y .. y + h - 1 uploaded (the GPU's VRAM holds it): an image, or more rows of the
+ * last one. Returns it (NULL: not kept, across VRAM's edge) */
+static Up3 *up3_add(int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    Up3 *e = up3.n ? &up3.e[up3.n - 1] : NULL;
+    int32_t i, j;
+    if (x + w > 1024 || y + h > 512)
+        return NULL;
+    if (!e || e->serial != up3.last || e->x != x || e->w != w || e->y + e->h != y || e->nhole) {
+        if (up3.n == UP3_N)
+            up3_remove(0);
+        e = &up3.e[up3.n++];
+        memset(e, 0, sizeof *e);
+        e->x = x;
+        e->y = y;
+        e->w = w;
+        e->fnv = (0xCBF29CE484222325ull ^ (uint32_t)w) * 0x100000001B3ull;
+    }
+    for (j = 0; j < h; j++) {
+        const uint16_t *row = &S.vram[(uint32_t)(y + j) << 10 | (uint32_t)x];
+        for (i = 0; i < w; i++) {
+            uint32_t t = row[i];
+            e->fnv = (e->fnv ^ t) * 0x100000001B3ull;
+            e->used4 |= (uint16_t)(1u << (t & 15u) | 1u << (t >> 4 & 15u) | 1u << (t >> 8 & 15u) | 1u << (t >> 12));
+            e->used8[(t & 255u) >> 6] |= 1ull << (t & 63u);
+            e->used8[t >> 14] |= 1ull << (t >> 8 & 63u);
+        }
+    }
+    e->h += h;
+    e->id = (e->fnv ^ (uint32_t)e->h) * 0x100000001B3ull;
+    e->serial = up3.last = ++up3.serial;
+    return e;
+}
+
+static void up3_key_clear(void);
+
+/* none kept (VRAM replaced); with hints (a save state loaded: it has the VRAM, not where the images
+ * were uploaded), each place the pack's and the dump's names give an image (texpack_hints3d) that
+ * holds one of those images now (the game puts an image in other places at other times) */
+static void up3_reset(int hints)
+{
+    const TexHint *ht;
+    int n, i, j;
+    up3.n = 0;
+    up3.last = 0;
+    up3_hit = 0;
+    up3_key_clear();
+    if (!hints || !(g_texpack3d || g_texdump3d))
+        return;
+    ht = texpack_hints3d(&n);
+    for (i = 0; i < n; i++) {
+        Up3 *e;
+        for (j = 0; j < up3.n; j++)     /* that place again (another image's name) */
+            if (up3.e[j].x == ht[i].x && up3.e[j].y == ht[i].y && up3.e[j].w == ht[i].w && up3.e[j].h == ht[i].h)
+                break;
+        up3.last = 0;                   /* (not more of the one before) */
+        if (j < up3.n || !(e = up3_add(ht[i].x, ht[i].y, ht[i].w, ht[i].h)))
+            continue;
+        for (j = 0; j < n && ht[j].u != e->id; j++)
+            ;
+        if (j == n)
+            up3.n--;
+    }
+    up3.last = 0;
+}
+
+static void up3_copy(Up3Set *d, const Up3Set *s)
+{
+    d->n = (g_texpack3d || g_texdump3d) ? s->n : 0;
+    d->serial = s->serial;
+    d->last = s->last;
+    memcpy(d->e, s->e, (size_t)d->n * sizeof *d->e);
+}
+
 /* When the VRAM was written, for texpack_box's keys kept: a write count per tile of 64 x 64
  * halfwords (16 across, 8 down). Drawing commands only count once each (vg_area): they write in
  * the drawing area, whose tiles get that count when it moves. vg_all: the whole VRAM replaced. */
@@ -2030,13 +2224,16 @@ static void vg_mark_at(int32_t x, int32_t y, int32_t w, int32_t h, uint64_t gen)
 static void vg_mark(int32_t x, int32_t y, int32_t w, int32_t h)
 {
     vg_mark_at(x, y, w, h, ++vg_gen);
+    up3_punch(x, y, w, h);
 }
 
 /* the drawing area is about to move: what the drawing commands wrote is in its tiles */
 static void vg_area_flush(void)
 {
-    if (vg_area)
+    if (vg_area) {
         vg_mark_at(S.clip_x0, S.clip_y0, S.clip_x1 - S.clip_x0 + 1, S.clip_y1 - S.clip_y0 + 1, vg_area);
+        up3_punch(S.clip_x0, S.clip_y0, S.clip_x1 - S.clip_x0 + 1, S.clip_y1 - S.clip_y0 + 1);
+    }
 }
 
 /* nothing written in the current texture page since gen */
@@ -2135,6 +2332,131 @@ static const TexImage *texpack_quad(const PgxpWord *t, const TriVtx *v, int nv)
     return r;
 }
 
+/* 3D texture packs: the keys made (an image, a CLUT and a texel size), kept while the image and
+ * the palette drawn with (S.clut: the console's CLUT cache, not the VRAM) stay as they were */
+typedef struct {
+    uint32_t serial, clut, mode, used;      /* used: 0 = free */
+    uint64_t key;
+    uint16_t pal[256];
+} Key3;
+static Key3 key3[64];
+
+static void up3_key_clear(void)
+{
+    memset(key3, 0, sizeof key3);
+}
+
+/* ... the image for 3D polygon v (CLUT clut), if its texels are all in one uploaded image (Up3) and
+ * the key of that image, its palette and texel size has one (with g_texdump3d, written out once);
+ * rep_u0 .. rep_sv map its texels onto the image, rep3_box: the texels of the page it covers. */
+static const TexImage *texpack_poly3d(const TriVtx *v, int nv, uint32_t clut)
+{
+    const uint32_t mode = S.tex_mode, k = mode == 0 ? 2u : mode == 1 ? 1u : 0u;
+    int32_t u0 = v[0].u, u1 = v[0].u, v0 = v[0].v, v1 = v[0].v, i, ncl;
+    const Up3 *e = NULL;
+    const TexImage *img;
+    Key3 *c;
+    for (i = 1; i < nv; i++) {
+        u0 = v[i].u < u0 ? v[i].u : u0;
+        u1 = v[i].u > u1 ? v[i].u : u1;
+        v0 = v[i].v < v0 ? v[i].v : v0;
+        v1 = v[i].v > v1 ? v[i].v : v1;
+    }
+    if (S.tw_and_u != 0xFFu || S.tw_or_u) {     /* a texture window: the texels it can read */
+        u0 = (int32_t)S.tw_or_u;
+        u1 = (int32_t)(S.tw_or_u | (~S.tw_and_u & 0xFFu));
+    }
+    if (S.tw_and_v != 0xFFu || S.tw_or_v) {
+        v0 = (int32_t)S.tw_or_v;
+        v1 = (int32_t)(S.tw_or_v | (~S.tw_and_v & 0xFFu));
+    }
+    {
+        const int32_t x0 = (int32_t)S.tp_x + (u0 >> k), x1 = (int32_t)S.tp_x + (u1 >> k);
+        const int32_t y0 = (int32_t)S.tp_y + v0, y1 = (int32_t)S.tp_y + v1;
+        int j, h;
+        for (j = -1; j < up3.n && !e; j++) {    /* the one found last, then newest first */
+            const Up3 *f = &up3.e[j < 0 ? up3_hit : up3.n - 1 - j];
+            if ((j < 0 && up3_hit >= up3.n) || x0 < f->x || x1 > f->x + f->w - 1 || y0 < f->y || y1 > f->y + f->h - 1)
+                continue;
+            for (h = 0; h < f->nhole; h++)
+                if (x0 <= f->hole[h][2] && x1 >= f->hole[h][0] && y0 <= f->hole[h][3] && y1 >= f->hole[h][1])
+                    break;
+            if (h < f->nhole)
+                continue;
+            e = f;
+            up3_hit = (int)(f - up3.e);
+        }
+    }
+    if (!e)
+        return NULL;
+    ncl = mode == 0 ? 16 : mode == 1 ? 256 : 0;
+    {
+        uint32_t m = e->serial * 7u + clut * 13u + mode;
+        c = &key3[(m ^ (m >> 6) ^ (m >> 12)) & 63u];
+    }
+    if (!(c->used && c->serial == e->serial && c->clut == clut && c->mode == mode &&
+          !memcmp(c->pal, S.clut, (size_t)ncl * sizeof *S.clut))) {
+        uint32_t pal = 0;
+        uint64_t key;
+        if (ncl) {          /* FNV-1a of the colours of the indices the image uses */
+            pal = 0x811C9DC5u;
+            for (i = 0; i < ncl; i++)
+                if (ncl == 16 ? e->used4 >> i & 1u : e->used8[i >> 6] >> (i & 63) & 1u)
+                    pal = (((pal ^ (uint32_t)i) * 0x01000193u ^ (S.clut[i] & 255u)) * 0x01000193u ^ (uint32_t)(S.clut[i] >> 8)) * 0x01000193u;
+        }
+        key = texpack_key3d(e->id, pal, mode == 0 ? 4 : mode == 1 ? 8 : 16);
+#if !defined(GPU_REPLAY) && !defined(GPU_BAND)
+        if (g_texdump3d) {      /* the image with this palette */
+            const int32_t w = e->w << k, h = e->h;
+            uint16_t *px = malloc((size_t)w * (size_t)h * sizeof *px);
+            int32_t x, y;
+            char name[96];
+            for (y = 0; y < h && px; y++) {
+                const uint16_t *row = &S.vram[(uint32_t)(e->y + y) << 10 | (uint32_t)e->x];
+                for (x = 0; x < w; x++) {
+                    const uint32_t t = row[x >> k];
+                    px[y * w + x] = mode == 0 ? S.clut[t >> ((x & 3) << 2) & 15u] :
+                                    mode == 1 ? S.clut[t >> ((x & 1) << 3) & 255u] : (uint16_t)t;
+                }
+            }
+            snprintf(name, sizeof name, "%016llx-%08x-%d-%d-%d-%dx%d", (unsigned long long)e->id, pal,
+                     mode == 0 ? 4 : mode == 1 ? 8 : 16, e->x, e->y, e->w, e->h);
+            if (px)
+                texpack_dump3d(key, name, w, h, px);
+            free(px);
+        }
+#endif
+        c->serial = e->serial;
+        c->clut = clut;
+        c->mode = mode;
+        c->used = 1;
+        c->key = key;
+        memcpy(c->pal, S.clut, (size_t)ncl * sizeof *S.clut);
+    }
+    if (!g_texpack3d || !(img = texpack_find3d(c->key)))
+        return NULL;
+    rep_u0 = (float)((e->x - (int32_t)S.tp_x) << k);
+    rep_v0 = (float)(e->y - (int32_t)S.tp_y);
+    rep_su = (float)img->w / (float)(e->w << k);
+    rep_sv = (float)img->h / (float)e->h;
+    rep3_box[0] = (e->x - (int32_t)S.tp_x) << k;
+    rep3_box[1] = e->y - (int32_t)S.tp_y;
+    rep3_box[2] = rep3_box[0] + (e->w << k) - 1;
+    rep3_box[3] = rep3_box[1] + e->h - 1;
+    return img;
+}
+
+/* a polygon with every corner's precise position and depth (PGXP): 3D, not a 2D sprite or HUD */
+static int poly_3d(const uint32_t *p, const int *xyi, int nv)
+{
+    float x, y, w;
+    int i;
+    for (i = 0; i < nv; i++)
+        if (!g_pgxp || !pgxp_lookup(cmd_addr[xyi[i]], p[xyi[i]], &x, &y, &w) || w <= 0.0f)
+            return 0;
+    return 1;
+}
+
 /* Widescreen: a full-screen picture with no pattern to repeat (the map screen) is squeezed like the
  * HUD; where one of its quads (v: as drawn, in target pixels; nat: its native corners) reaches the
  * left or right edge of the drawing area, the side of the wide picture beside it is white, like
@@ -2176,7 +2498,7 @@ static void edge_wide(const PolyCtx *c, const TriVtx *v, const TriVtx *nat)
             continue;
 #if !defined(GPU_REPLAY) && !defined(GPU_BAND)
         if (atomic_load_explicit(&nbands, memory_order_relaxed)) {
-            band_push(&w, e, NULL, 1);
+            band_push(&w, e, NULL, 1, NULL, 0);
             continue;
         }
 #endif
@@ -2271,7 +2593,7 @@ static void cmd_polygon(const uint32_t *p)
         const PgxpWord *st = NULL;
         const TexImage *rep = NULL;
         PgxpWord stmp;
-        int edge = 0;
+        int edge = 0, rep3 = 0;
         if (g_sprite_tags) {    /* a 2D sprite quad built at a projected point: every corner tagged alike */
             const PgxpWord *t0 = &pgxp_mem[(cmd_addr[xyi[0]] & 0x1FFFFCu) >> 2];
             int same = 1;
@@ -2308,6 +2630,8 @@ static void cmd_polygon(const uint32_t *p)
             if (st && tex && quad && (g_texpack || g_texdump))
                 rep = texpack_quad(st, v, nv);
         }
+        if (!st && tex && (g_texpack3d || g_texdump3d) && poly_3d(p, xyi, nv))
+            rep3 = (rep = texpack_poly3d(v, nv, clut)) != NULL;
 #if VK_MAIN
         if (g_vk) {
             int precise = 0, moved = 0;
@@ -2335,7 +2659,8 @@ static void cmd_polygon(const uint32_t *p)
             if (st)
                 vk_sprite(st, sprite_sx(st), sprite_sy(st), 0, 0, 0, 0);
             if (rep) {
-                vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, rep_u0, rep_v0, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep) };
+                vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, rep_u0, rep_v0, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep),
+                                  rep3, { rep3_box[0], rep3_box[1], rep3_box[2], rep3_box[3] } };
                 vk_has_rep = 1;
             }
             vk_edge = edge;
@@ -2395,16 +2720,15 @@ static void cmd_polygon(const uint32_t *p)
             edge_wide(&c, v, u);
 #if !defined(GPU_REPLAY) && !defined(GPU_BAND)
         if (atomic_load_explicit(&nbands, memory_order_relaxed)) {
-            if (!rep) {
-                band_push(&c, v, precise ? u : NULL, quad);
-                return;
-            }
-            band_sync();        /* a replaced texture is drawn here, over the polygons queued before it */
+            band_push(&c, v, precise ? u : NULL, quad, rep, rep3);
+            return;
         }
 #endif
         tex_rep = rep;
+        rep_3d = rep3;
         draw_up(&c, v, precise ? u : NULL, quad);
         tex_rep = NULL;
+        rep_3d = 0;
     }
 }
 
@@ -3326,6 +3650,8 @@ static void vram_write_word(uint32_t w)
                 S.gp0_state = GP0_STATE_COMMAND;
                 if (g_artfix)
                     art_fix(S.wr_x, S.wr_y, S.wr_w, S.wr_h);
+                if (g_texpack3d || g_texdump3d)
+                    up3_add(S.wr_x, S.wr_y, S.wr_w, S.wr_h);
 #if VK_MAIN
                 if (g_vk)
                     VK(vkr_upload(S.wr_x, S.wr_y, S.wr_w, S.wr_h, S.vram));
@@ -3533,6 +3859,7 @@ typedef struct {
     const uint16_t *src_tag;
     uint32_t y0, y1;
     int32_t band[INTERP_WORKERS + 1];   /* worker k draws VRAM rows band[k] .. band[k + 1] */
+    Up3Set up3;
 } InterpJob;
 
 #ifdef GPU_REPLAY
@@ -3562,6 +3889,7 @@ void GPU_REPLAY_RUN(const InterpJob *j, int32_t y0, int32_t y1)
     clock_t t1 = clock();
     memcpy(S.vram, j->vram, sizeof S.vram);
     vg_all = ++vg_gen;
+    up3_copy(&up3, &j->up3);
     memcpy((uint8_t *)&S + STATE_OFS, j->state, sizeof j->state);
     if (S.clip_y0 < band_y0)
         S.clip_y0 = band_y0;
@@ -3861,6 +4189,7 @@ int gpu_interp_prepare(void)
     memcpy(job->pw, cur->pw, (size_t)cur->n * sizeof *job->pw);
     memcpy(job->state, cur->state, sizeof job->state);
     memcpy(job->vram, S.vram, sizeof job->vram);
+    up3_copy(&job->up3, &up3);
     job->pgxp = g_pgxp;
     job->persp = g_pgxp_persp;
     job->depth = g_sprite_depth;
@@ -4388,6 +4717,7 @@ void gpu_init(void)
         build_dither_lut();
     memset(&S, 0, sizeof(S));
     vg_all = ++vg_gen;
+    up3_reset(0);
     S.tex_disable_allow = 0;
     S.read_latch = 0;
     S.line_parity = 0;
@@ -4468,6 +4798,7 @@ void gpu_load_state(const void *src)
         build_dither_lut();
     memcpy(&S, src, sizeof(S));
     vg_all = ++vg_gen;
+    up3_reset(1);
     HD_CLEAR();
     if (TH.buf)
         up_refresh();

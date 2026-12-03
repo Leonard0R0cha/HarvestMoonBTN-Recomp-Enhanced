@@ -19,8 +19,11 @@ typedef struct { float cx, cy, dx, dy, sx, sy; int32_t x, y, clip0, clip1; float
 /* A texture pack image drawn instead of the texels (gpu.c texpack_box / texpack_quad): its pixel
  * for texel (u, v) is ((u - u0) * su, (v - v0) * sv); key: the image's key in the pack */
 /* a: TexImage a, pc (each pixel's alpha, pc its colour; NULL: px, cut out). smooth: drawn blended,
- * premultiplied (the image's soft edges, or gpu.h g_smooth_sprites: its filtered edges) */
-typedef struct { uint64_t key; const uint16_t *px; int w, h; float u0, v0, su, sv; const uint8_t *a; const uint16_t *pc; int smooth; } VkRep;
+ * premultiplied (the image's soft edges, or gpu.h g_smooth_sprites: its filtered edges).
+ * d3: a 3D polygon's (gpu.c texpack_poly3d): made once for all the texels of the page it covers (box:
+ * u0, v0, u1, v1, inclusive) at its own scale (su rounded up), not for the primitive's at the upscale */
+typedef struct { uint64_t key; const uint16_t *px; int w, h; float u0, v0, su, sv; const uint8_t *a; const uint16_t *pc; int smooth;
+                 int d3; int box[4]; } VkRep;
 
 int  vkr_init(int scale, int ssaa);         /* 0: no Vulkan; scale 0: only the windows (vkr_window);
                                              * ssaa: drawn at twice the scale and shrunk (smooth 3D edges) */

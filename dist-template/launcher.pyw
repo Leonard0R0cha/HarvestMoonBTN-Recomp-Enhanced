@@ -86,6 +86,8 @@ OPTIONS = [
     ('video', 'video', 'portraits', 'bool'),
     ('video', 'video', 'smoothsprites', 'bool:1'),
     ('video', 'video', 'dumptextures', 'bool'),
+    ('video', 'video', 'texturepack3d', 'bool'),
+    ('video', 'video', 'dumptextures3d', 'bool'),
     ('video', 'video', 'drawthreads', 'choice:auto|0|1|2|3|4'),
     ('video', 'video', 'scale', 'spin8'),
     ('video', 'video', 'fullscreen', 'bool'),
@@ -153,7 +155,8 @@ OPTION_GROUPS = {
     'video': [('g_render', False, ['renderer', 'upscale', 'drawthreads', 'widescreen']),
               ('g_quality', False, ['pgxp', 'perspective', 'ssaa', 'interp', 'vsync']),
               ('g_window', False, ['fullscreen', 'scale', 'scaling', 'crt', 'aspect43']),
-              ('g_textures', False, ['texturepack', 'portraits', 'smoothsprites', 'dumptextures'])],
+              ('g_textures', False, ['texturepack', 'portraits', 'smoothsprites', 'dumptextures',
+                                             'texturepack3d', 'dumptextures3d'])],
     'game': [('g_files', True, ['disc', 'savedir']),
              ('g_speed', False, ['quickui', 'fastload', 'fastcd', 'overclock']),
              ('g_text', False, ['textspeed', 'skipscenes', 'fastforward']),
@@ -297,6 +300,8 @@ REQUIRES = {
     'portraits': (_up2, 'need_up2'),
     'smoothsprites': (_up2, 'need_up2'),
     'dumptextures': (_up2, 'need_up2'),
+    'texturepack3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
+    'dumptextures3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'spritespeed': (lambda v: v('spritehire') == '1', 'need_spritehire'),
 }
 
@@ -320,13 +325,17 @@ TEXT = {
         'interp': ('60 fps camera', 'The camera and scenery move 60 times a second (the game itself still runs '
                    'at 30). Drawn on spare processor cores; F9 switches it while playing.'),
         'texturepack': ('Texture pack', 'Draws people, animals, field objects, text and the HUD with the images in '
-                        'the textures folder (not the 3D world). See docs/GRAPHICS.md.'),
+                        'the textures folder (the 3D world: 3D texture pack). See docs/GRAPHICS.md.'),
         'portraits': ('Redrawn portraits', "Characters' faces in conversations drawn anew in high resolution "
                       '(the images in textures/portraits). Off: the original portraits.'),
         'smoothsprites': ('Smooth pack images', 'Texture pack images drawn smooth where they are scaled, edges '
                           'too. Off: their pixels as they are (pixel art).'),
         'dumptextures': ('Dump textures', 'Writes each sprite texture the game shows to textures/dump, '
                          'to draw a texture pack from.'),
+        'texturepack3d': ('3D texture pack', 'Draws the 3D world (floors, walls, grass, water, furniture) with '
+                          'the images in textures/3d. Costs some speed with the cpu renderer. See docs/GRAPHICS.md.'),
+        'dumptextures3d': ('Dump 3D textures', 'Writes each texture of the 3D world the game shows to '
+                           'textures/dump/3d, to draw a 3D texture pack from.'),
         'drawthreads': ('Drawing threads', 'Processor threads that draw the 3D together, each a share of the '
                         'picture (the picture is the same). auto = by processor; 0 = the game\'s thread alone.'),
         'scale': ('Window size', 'Multiple of 320x240, when not in fullscreen.'),
@@ -429,13 +438,18 @@ TEXT = {
         'interp': ('Câmera a 60 fps', 'A câmera e o cenário se movem 60 vezes por segundo (o jogo continua a '
                    '30). Usa núcleos livres do processador; F9 liga e desliga durante o jogo.'),
         'texturepack': ('Pacote de texturas', 'Desenha pessoas, animais, objetos do campo, texto e o HUD com as '
-                        'imagens da pasta textures (não o mundo 3D). Veja docs/GRAPHICS.md.'),
+                        'imagens da pasta textures (o mundo 3D: pacote de texturas 3D). Veja docs/GRAPHICS.md.'),
         'portraits': ('Retratos redesenhados', 'Rostos dos personagens nas conversas redesenhados em alta '
                       'resolução (as imagens de textures/portraits). Desligado: os retratos originais.'),
         'smoothsprites': ('Suavizar imagens do pacote', 'As imagens do pacote de texturas desenhadas suaves quando '
                           'são ampliadas, bordas também. Desligado: os pixels como são (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Grava cada textura de sprite que o jogo mostra em textures/dump, '
                          'para criar um pacote de texturas.'),
+        'texturepack3d': ('Pacote de texturas 3D', 'Desenha o mundo 3D (chão, paredes, grama, água, móveis) com as '
+                          'imagens de textures/3d. Custa um pouco de velocidade com o renderizador cpu. Veja '
+                          'docs/GRAPHICS.md.'),
+        'dumptextures3d': ('Exportar texturas 3D', 'Grava cada textura do mundo 3D que o jogo mostra em '
+                           'textures/dump/3d, para criar um pacote de texturas 3D.'),
         'drawthreads': ('Threads de desenho', 'Threads do processador que desenham o 3D juntas, cada uma uma '
                         'parte da imagem (a imagem é a mesma). auto = pelo processador; 0 = só a do jogo.'),
         'scale': ('Tamanho da janela', 'Múltiplo de 320x240, fora da tela cheia.'),
@@ -538,13 +552,18 @@ TEXT = {
         'interp': ('Cámara a 60 fps', 'La cámara y el escenario se mueven 60 veces por segundo (el juego sigue a '
                    '30). Usa núcleos libres del procesador; F9 lo alterna durante el juego.'),
         'texturepack': ('Paquete de texturas', 'Dibuja personas, animales, objetos del campo, texto y el HUD con las '
-                        'imágenes de la carpeta textures (no el mundo 3D). Ver docs/GRAPHICS.md.'),
+                        'imágenes de la carpeta textures (el mundo 3D: paquete de texturas 3D). Ver docs/GRAPHICS.md.'),
         'portraits': ('Retratos redibujados', 'Las caras de los personajes en las conversaciones redibujadas en '
                       'alta resolución (las imágenes de textures/portraits). Desactivado: los retratos originales.'),
         'smoothsprites': ('Suavizar imágenes del paquete', 'Las imágenes del paquete de texturas dibujadas suaves '
                           'al escalarlas, bordes incluidos. Desactivado: los píxeles tal cual (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Guarda cada textura de sprite que el juego muestra en textures/dump, '
                          'para crear un paquete de texturas.'),
+        'texturepack3d': ('Paquete de texturas 3D', 'Dibuja el mundo 3D (suelos, paredes, hierba, agua, muebles) '
+                          'con las imágenes de textures/3d. Cuesta algo de velocidad con el renderizador cpu. Ver '
+                          'docs/GRAPHICS.md.'),
+        'dumptextures3d': ('Exportar texturas 3D', 'Guarda cada textura del mundo 3D que el juego muestra en '
+                           'textures/dump/3d, para crear un paquete de texturas 3D.'),
         'drawthreads': ('Hilos de dibujo', 'Hilos del procesador que dibujan el 3D juntos, cada uno una parte de '
                         'la imagen (la imagen es la misma). auto = según el procesador; 0 = solo el del juego.'),
         'scale': ('Tamaño de la ventana', 'Múltiplo de 320x240, fuera de pantalla completa.'),

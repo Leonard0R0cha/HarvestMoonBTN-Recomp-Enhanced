@@ -280,9 +280,18 @@ static std::map<std::tuple<uint64_t, unsigned, unsigned, unsigned, unsigned, flo
 
 static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned u_hi, unsigned v_hi)
 {
+	if (r->d3)      /* a 3D polygon's: all the image covers, at its own scale (gpu.c texpack_poly3d) */
+	{
+		u_lo = unsigned(std::max(r->box[0], 0));
+		v_lo = unsigned(std::max(r->box[1], 0));
+		u_hi = unsigned(std::min(r->box[2], 255));
+		v_hi = unsigned(std::min(r->box[3], 255));
+	}
 	unsigned shift = st.tex_mode == 0 ? 2 : st.tex_mode == 1 ? 1 : 0;
 	unsigned ua = (u_lo >> shift) << shift, nu = (((u_hi >> shift) + 1) << shift) - ua, nv = v_hi - v_lo + 1;
-	unsigned W = nu * scale, H = nv * scale;
+	const unsigned sx = r->d3 ? std::min(std::max(unsigned(ceilf(r->su)), 1u), 4096u / nu) : scale;
+	const unsigned sy = r->d3 ? std::min(std::max(unsigned(ceilf(r->sv)), 1u), 4096u / nv) : scale;
+	unsigned W = nu * sx, H = nv * sy;
 	auto key = std::make_tuple(r->key, ua, v_lo, nu, nv, r->u0, r->v0, r->su, r->sv);
 	if (rep_images.size() > 1024 && !rep_images.count(key))
 		rep_images.clear();     // ponytail: dropped all at once; an LRU if packs get big
@@ -292,15 +301,15 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 		std::vector<uint32_t> px(size_t(W) * H);
 		/* smooth: an image bigger than this copy is averaged over each pixel's area (premultiplied), not
 		 * picked by its nearest pixel, so the copy keeps the image's detail and its edges stay soft */
-		const float fx = r->su / scale, fy = r->sv / scale;
+		const float fx = r->su / sx, fy = r->sv / sy;
 		const bool area = r->smooth && (fx > 1.0f || fy > 1.0f);
 		for (unsigned y = 0; y < H && area; y++)
 		{
-			float sy0 = (v_lo + float(y) / scale - r->v0) * r->sv;
+			float sy0 = (v_lo + float(y) / sy - r->v0) * r->sv;
 			int y0 = std::min(std::max(int(sy0), 0), r->h - 1), y1 = std::min(std::max(int(sy0 + fy), y0 + 1), r->h);
 			for (unsigned x = 0; x < W; x++)
 			{
-				float sx0 = (ua + float(x) / scale - r->u0) * r->su;
+				float sx0 = (ua + float(x) / sx - r->u0) * r->su;
 				int x0 = std::min(std::max(int(sx0), 0), r->w - 1), x1 = std::min(std::max(int(sx0 + fx), x0 + 1), r->w);
 				uint32_t n = 0, sa = 0, sr = 0, sg = 0, sb = 0;
 				for (int iy = y0; iy < y1; iy++)
@@ -325,10 +334,10 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 		}
 		for (unsigned y = 0; y < H && !area; y++)
 		{
-			int iy = std::min(std::max(int((v_lo + (y + 0.5f) / scale - r->v0) * r->sv), 0), r->h - 1);
+			int iy = std::min(std::max(int((v_lo + (y + 0.5f) / sy - r->v0) * r->sv), 0), r->h - 1);
 			for (unsigned x = 0; x < W; x++)
 			{
-				int ix = std::min(std::max(int((ua + (x + 0.5f) / scale - r->u0) * r->su), 0), r->w - 1);
+				int ix = std::min(std::max(int((ua + (x + 0.5f) / sx - r->u0) * r->su), 0), r->w - 1);
 				uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix], c = 0;   /* 0: transparent */
 				uint32_t al = r->a ? r->a[iy * r->w + ix] : 255u;
 				if (t && al)
@@ -450,11 +459,14 @@ static void dt_set(const DtPoly *d, int t)
 }
 
 /* a polygon's triangles a (0 1 2) and b (1 2 3), drawn alike when they are */
-static void dt_draw(const DtPoly *d, const Vertex *v, bool a, bool b)
+/* rep: each draw samples its image (rep_override over the texels box uv: u0, v0, u1, v1) */
+static void dt_draw(const DtPoly *d, const Vertex *v, bool a, bool b, const VkRep *rep = nullptr, const unsigned *uv = nullptr)
 {
 	if (a && b && (!d || d->kind[0] == d->kind[1]))
 	{
 		dt_set(d, -1);
+		if (rep)
+			rep_override(rep, uv[0], uv[1], uv[2], uv[3]);
 		renderer->draw_quad(v);
 	}
 	else
@@ -462,11 +474,15 @@ static void dt_draw(const DtPoly *d, const Vertex *v, bool a, bool b)
 		if (a)
 		{
 			dt_set(d, 0);
+			if (rep)
+				rep_override(rep, uv[0], uv[1], uv[2], uv[3]);
 			renderer->draw_triangle(v);
 		}
 		if (b)
 		{
 			dt_set(d, 1);
+			if (rep)
+				rep_override(rep, uv[0], uv[1], uv[2], uv[3]);
 			renderer->draw_triangle(v + 1);
 		}
 	}
@@ -578,8 +594,9 @@ static void polygon(const uint32_t *p, const VkXform *xf, int edge, const VkRep 
 		u1 = std::max<unsigned>(u1, v[i].u);
 		v1 = std::max<unsigned>(v1, v[i].v);
 	}
-	if (dt)     /* a 3D polygon: no texture pack image */
-		dt_draw(dt, v, a, b);
+	const unsigned uvb[4] = { u0, v0, u1, v1 };
+	if (dt)     /* a 3D polygon (an image of a 3D texture pack: rep d3) */
+		dt_draw(dt, v, a, b, rep && tex ? rep : nullptr, uvb);
 	else
 	{
 		if (rep && tex && a)
@@ -608,6 +625,8 @@ static void polygon(const uint32_t *p, const VkXform *xf, int edge, const VkRep 
 		renderer->set_force_mask_bit(st.mask_set);
 		renderer->set_mask_test(true);
 		bool ca = !culled(c[0], c[1], c[2]), cb = quad && !culled(c[1], c[2], c[3]);
+		if (rep && tex && (ca || cb))
+			rep_override(rep, u0, v0, u1, v1);
 		if (ca && cb)
 			renderer->draw_quad(c);
 		else if (ca)

@@ -239,6 +239,8 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "texturepack")) g_cfg.texturepack = atoi(val);
     else if (!strcmp(key, "artfix")) g_cfg.artfix = atoi(val);
     else if (!strcmp(key, "dumptextures")) g_cfg.dumptextures = atoi(val);
+    else if (!strcmp(key, "texturepack3d")) g_cfg.texturepack3d = atoi(val);
+    else if (!strcmp(key, "dumptextures3d")) g_cfg.dumptextures3d = atoi(val);
     else if (!strcmp(key, "portraits")) g_cfg.portraits = atoi(val);
     else if (!strcmp(key, "hdimages")) g_cfg.hdimages = atoi(val);
     else if (!strcmp(key, "smoothsprites")) g_cfg.smoothsprites = atoi(val);
@@ -436,6 +438,8 @@ static void usage(void) {
            "  --no-hdimages         pack images (portraits) at the picture's resolution, not the window's\n"
            "  --no-smoothsprites    pack images drawn with their pixels as they are (nearest), not filtered\n"
            "  --dumptextures        write the 2D sprites' textures to textures/dump/ (needs --upscale 2+)\n"
+           "  --texturepack3d       draw 3D models, floors and walls with the images in textures/3d/ (needs --pgxp)\n"
+           "  --dumptextures3d      write the 3D polygons' textures to textures/dump/3d/ (needs --pgxp)\n"
            "  --savedir DIR         memory card directory\n"
            "  --fastcd              faster disc loading (music streaming unaffected)\n"
            "  --no-autoslot         ask for the MEMORY CARD slot when saving/loading\n"
@@ -584,6 +588,9 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--smoothsprites")) g_cfg.smoothsprites = 1;
         else if (!strcmp(a, "--no-smoothsprites")) g_cfg.smoothsprites = 0;
         else if (!strcmp(a, "--dumptextures")) g_cfg.dumptextures = 1;
+        else if (!strcmp(a, "--texturepack3d")) g_cfg.texturepack3d = 1;
+        else if (!strcmp(a, "--no-texturepack3d")) g_cfg.texturepack3d = 0;
+        else if (!strcmp(a, "--dumptextures3d")) g_cfg.dumptextures3d = 1;
         else if (!strcmp(a, "--widescreen")) { set_widescreen(nx); i++; }
         else if (!strcmp(a, "--savedir")) { snprintf(g_cfg.save_dir, sizeof g_cfg.save_dir, "%s", nx); i++; }
         else if (!strcmp(a, "--fastcd")) g_cfg.fast_cd = 1;
@@ -804,9 +811,26 @@ int main(int argc, char **argv) {
             LOGI("dumping textures to %s", dir);
         }
     }
+    if ((g_cfg.texturepack3d || g_cfg.dumptextures3d) && !g_pgxp)
+        LOGW("3D texture packs need pgxp (and upscale 2 or more)");
+    else if (g_cfg.texturepack3d || g_cfg.dumptextures3d) {
+        char dir[1200];
+        g_smooth_sprites = g_cfg.smoothsprites;
+        if (g_cfg.texturepack3d) {
+            snprintf(dir, sizeof dir, "%stextures/3d", exe_dir);
+            LOGI("3D texture pack: %d images in %s", texpack_load3d(dir), dir);
+            snprintf(dir, sizeof dir, "%stextures/dump/3d", exe_dir);
+            texpack_places3d(dir);  /* where they were, too: images found again after a save state */
+        }
+        if (g_cfg.dumptextures3d) {
+            snprintf(dir, sizeof dir, "%stextures/dump/3d", exe_dir);
+            texpack_dump3d_to(dir);
+            LOGI("dumping 3D textures to %s", dir);
+        }
+    }
     /* sprite quads at projected points are found by their tags, so texture packs record tags too
      * (without pgxp and widescreen they don't move or scale anything) */
-    g_sprite_tags = (gpu_upscale() > 1 || (vk && g_cfg.upscale > 1)) && (g_pgxp || g_cfg.ws_w || g_texpack || g_texdump);
+    g_sprite_tags = (gpu_upscale() > 1 || (vk && g_cfg.upscale > 1)) && (g_pgxp || g_cfg.ws_w || g_texpack || g_texdump || g_texpack3d || g_texdump3d);
     if (g_cfg.interp && g_pgxp) gpu_interp_enable();
     else if (g_cfg.interp) LOGW("interp needs upscale 2 or more and pgxp");
     p2view_init();

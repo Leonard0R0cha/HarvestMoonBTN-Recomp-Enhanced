@@ -22,6 +22,8 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `hdimages = 0` | Pack images at the picture's resolution, not the window's (see "HD images" below) | |
 | `smoothsprites = 0` | Pack images drawn with their pixels as they are (nearest), not filtered (see "Smooth edges" below) | |
 | `dumptextures = 1` | 2D sprites' textures written to `textures/dump/`, to draw a pack from | upscale 2+ |
+| `texturepack3d = 1` | the 3D world drawn with replacement images from `textures/3d/` (see "3D texture packs") | pgxp, upscale 2+ |
+| `dumptextures3d = 1` | the 3D world's textures written to `textures/dump/3d/`, to draw a 3D pack from | pgxp, upscale 2+ |
 
 The launcher (`launcher.pyw` in the build folder, needs Python) edits all of these.
 
@@ -438,7 +440,7 @@ A texture pack is a folder of PNG images, `textures/` next to the game, that the
 uses in place of the game's own texels. It covers the 2D sprites: the player, villagers, animals and
 items (quads built at a projected point), and every textured rectangle (stumps, rocks, weeds,
 branches, water drops, the clock, text, icons, menus, the title screen). The 3D world (ground,
-buildings, trees) is not covered. The native VRAM is drawn as before (the game reads it back and
+buildings, trees) has packs of its own (see "3D texture packs" below). The native VRAM is drawn as before (the game reads it back and
 samples it), so the game sees no difference: with a pack the RAM and VRAM stayed identical to a run
 without one, and with no pack the pictures are the same as without the feature.
 
@@ -473,8 +475,8 @@ title screen's pictures.
 2. Draw the images anew at any size, keeping the shape (4× the dump is exactly one image pixel per
    screen pixel at `upscale = 4`). Pixels with alpha below 128 are transparent. Save as 8-bit RGB or
    RGBA PNG in `textures/`, under the dump's name. Leave out what you don't redraw. A pack can be
-   kept in folders of `textures/` (e.g. `textures/sprites/`): every folder is read but `dump/` and
-   `portraits/` (the downloaded portrait pack, switched on its own).
+   kept in folders of `textures/` (e.g. `textures/sprites/`): every folder is read but `dump/`,
+   `portraits/` (the downloaded portrait pack, switched on its own) and `3d/` (the 3D pack).
 3. Play with `texturepack = 1`. The images are read when the game starts; the log says how many.
 
 **One sprite, several textures.** A replacement covers one texture, and the game often draws what
@@ -566,9 +568,8 @@ a rectangle the position in it. The UV box is stretched over the whole image: th
 frame, drawn at UV 0..35 on a 36-pixel quad, shows 35 texels with one of them twice, while its
 replacement shows every one of its columns.
 
-- The drawing threads don't draw a replaced quad: the GPU waits for the polygons queued before it
-  and draws it itself (the pictures came out identical with 0 and 4 threads). Rectangles are always
-  drawn by the GPU.
+- The drawing threads draw a replaced quad like any other (the image and its mapping go with it; the
+  pictures came out identical with 0 and 4 threads). Rectangles are always drawn by the GPU.
 - The in-between pictures redraw the recorded frame with the same keys, so they show the
   replacements too.
 - A replaced rectangle's upscaled copy is drawn like a depth-scaled one (each target pixel takes the
@@ -588,10 +589,7 @@ frame on the farm and 14 ms on the title screen.
 
 **Limits.**
 
-- Only 2D sprites: the 3D world's textures come as one big upload per area (128×255 halfwords at
-  320,0 and 576,0 for the house and the farm), which every 3D polygon samples a piece of. Those need
-  a key of their own (the uploaded image and its palette) and a high-resolution copy every polygon
-  reading from it samples.
+- Only 2D sprites: the 3D world has its own packs ("3D texture packs" below).
 - Quads count as sprites only when tagged with an anchor, so 2D quads drawn without one (the
   rucksack's selection box) aren't replaced.
 - Flipped rectangles (`GP0(E1h)` bits 12/13) read from another box and are drawn as usual, and so is
@@ -600,10 +598,84 @@ frame on the farm and 14 ms on the title screen.
   4× image onto 3 pixels per texel, so columns of it are dropped (see "Smooth edges" below).
 - Replacement colours are 15-bit, like the VRAM; opaque black is drawn as the darkest grey (0 would be
   transparent).
-- Only the 2D sprites: a small 3D model (the mailbox, the fences) keeps the stepped edges of any 3D
-  polygon; there is no anti-aliasing for 3D.
+- A small 3D model (the mailbox, the fences) keeps the stepped edges of any 3D polygon; `ssaa` (Vulkan)
+  smooths them.
 - The same picture with another palette is another key (a recoloured sprite needs its own image).
 - All images are read at start and kept in memory.
+
+### 3D texture packs
+
+`texturepack3d = 1` (`--texturepack3d`; launcher: Video → 3D texture pack) draws the 3D world (floors,
+walls, grass, water, furniture, the farm's ground) with images from `textures/3d/`, and
+`dumptextures3d = 1` (`--dumptextures3d`) writes its textures to `textures/dump/3d/`. They are apart from
+the 2D pack (`textures/`, `texturepack`): either can be on without the other. Both need `pgxp` (that is
+how a polygon is known to be 3D) and upscale 2 or more.
+
+**Finding: the 3D world's textures are many small images, uploaded a row at a time.** Measured from
+boot to the farm: each material (a wall, a floor, the grass, the TV) is its own image (16×64, 8×32,
+48×144 halfwords, 4-bit), sent by the game as one `GP0(A0h)` upload per row (`w × 1`, y, y+1, ...) into
+the pages around 320..640, 0; their 16-colour palettes are rows at y 245..255. The same image can sit
+at another place in VRAM another time. 3D polygons use no texture window.
+
+**What counts as 3D.** A textured polygon every corner of which has a PGXP depth, and no sprite tag
+(sprites, rectangles and the HUD stay with the 2D pack).
+
+**The unit and the key** (DuckStation's "textures from VRAM writes" scheme). The GPU keeps a list of
+uploaded images (`Up3` in gpu.c): an upload just below the last one, with the same x and width, makes
+it one row taller. Anything written over an image later (another upload, a fill, a VRAM copy, drawing)
+punches a hole in it (8 holes and it is dropped). A 3D polygon is replaced when its texel box lies in
+one image and touches none of its holes. The key is built from:
+
+- U: 64-bit FNV-1a of the image's halfwords (width, then the rows in order);
+- P: 32-bit FNV-1a of the palette colours of only the indices the image uses (0 for 15-bit images): the
+  colours of the row it doesn't use don't change its key;
+- the mode: 4, 8 or 16 bits.
+
+The same material gets the same key wherever it is in VRAM and in every room.
+
+**Files.** A dump is `textures/dump/3d/<U>-<P>-<bits>-<x>-<y>-<w>x<h>.png`, e.g.
+`aa3d4ca998ad97cc-d7cbeb0a-4-320-0-16x64.png` (the farm's grass): the whole image decoded with that
+palette (`w × 4` pixels across for 4-bit), RGBA, transparent where the texel is 0. A replacement goes in
+`textures/3d/` (folders in it are read too) under the same name, at any size (2×, 4×, ...); pixels
+with alpha below 128 are transparent, smooth edges as for the 2D pack (`smoothsprites`). The x, y, w, h
+in the name say where the image was in VRAM, in halfwords: a save state holds VRAM but not the uploads
+that filled it, so after a state is loaded each place named in `textures/3d/` and `textures/dump/3d/`
+is looked at again, and taken as an image when its content hashes to a U one of those names has.
+
+**Making a pack.** Play with `dumptextures3d = 1` through the places to redraw (walking into an area
+uploads its textures), draw the images anew in `textures/3d/` under the same names, and play with
+`texturepack3d = 1`. Keep the dumps: their names are where the images are found after a save state.
+
+**How it's drawn.** The polygon is drawn as before (corners, depth, colour, blending, perspective);
+only each pixel's texel comes from the image: the polygon's UV at that pixel (perspective-correct with
+`perspective = 1`), held inside the polygon's UV range as the console's texel is, mapped onto the
+image (`rep3_sample`), filtered with mips by the pixel's footprint with `smoothsprites`; bit 15 comes
+from the texel under it. The drawing threads and the in-between pictures draw them too (an in-between
+picture keeps the image list of its frame). Vulkan uses its HD texture override (`set_texture_override`)
+over the image's whole place in the page, made once at the image's own integer scale with mips
+(`VkRep d3`), so wrapping and texel edges stay where they are, in 4-, 8- and 15-bit modes.
+
+**What it costs.** Measured over 760 frames from a save state on the farm (`--headless --unthrottled`,
+pgxp, perspective, interp, 16:9, 148 images replacing every 3D surface):
+
+| | cpu, upscale 2 | cpu, upscale 4 | vulkan, upscale 4 |
+|---|---|---|---|
+| off (as before) | 0.85 s | 1.9 s | 1.2 s |
+| `dumptextures3d = 1` | 0.9 s | 2.0 s | 1.3 s |
+| `texturepack3d = 1` | 1.9 s | 5.3 s | 1.4 s |
+
+The CPU renderer pays per pixel for the filtered image: about 1.3 ms a frame at upscale 2 and 4.5 ms
+at 4 (with 4 drawing threads); `smoothsprites = 0` (nearest) cuts that to about a quarter. Vulkan hardly notices.
+
+**Limits.**
+
+- An image the game put somewhere no name in the folders gives, before a save state was taken, is
+  found again only after the next area change (when the game uploads it again).
+- `GP0(80h)` VRAM-to-VRAM copies of an image aren't followed: the copy is a hole in the source's
+  place, and the destination isn't an image.
+- A polygon reading across two images (or over a hole) is drawn as the game draws it.
+- The palette is part of the key: the same material in other colours is another image.
+- The affine (non-perspective) drawing ignores the texture window (3D polygons don't use one).
 
 ## Smooth edges (`ssaa`)
 

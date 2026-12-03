@@ -149,6 +149,21 @@ void     texpack_dump_to(const char *dir);
 uint64_t texpack_key(int w, int h, const uint16_t *px);
 const TexImage *texpack_find(uint64_t key);
 void     texpack_dump(uint64_t key, int w, int h, const uint16_t *px);
+/* 3D texture packs (g_texpack3d, g_texdump3d; texpack_load3d, texpack_dump3d_to): images drawn
+ * instead of the textures of 3D polygons (every corner with a PGXP depth, not a sprite), found by the
+ * key texpack_key3d of the uploaded image the polygon reads (gpu.c Up3: its texels' hash), its
+ * palette (the colours of the indices the image uses) and texel size. The files are named
+ * <image>-<palette>-<bits>-<x>-<y>-<w>x<h>.png, x .. h where the image was in VRAM (halfwords):
+ * texpack_hints3d, to find the images again after a save state is loaded. */
+typedef struct { uint64_t u; int16_t x, y, w, h; } TexHint;
+extern int g_texpack3d, g_texdump3d;
+int      texpack_load3d(const char *dir);
+void     texpack_dump3d_to(const char *dir);
+uint64_t texpack_key3d(uint64_t u, uint32_t pal, int bits);
+const TexImage *texpack_find3d(uint64_t key);
+const TexHint *texpack_hints3d(int *n);
+void     texpack_places3d(const char *dir);     /* only the places in dir's names (the dumps') */
+void     texpack_dump3d(uint64_t key, const char *name, int w, int h, const uint16_t *px);
 
 const uint16_t *gpu_vram(void);           /* 1024x512 16-bit VRAM (debug / screenshots) */
 uint32_t gpu_changes(void);       /* changes when anything that can alter the picture shown does */
