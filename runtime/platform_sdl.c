@@ -197,6 +197,7 @@ static void parse_script(const char *s) {
             g_jukebox = 0;                      /* nor jukebox= */
             g_cfg.animalmarks = 0;              /* nor animalmarks= */
             g_cfg.mailmark = 0;                 /* nor mailmark= */
+            g_cfg.tvmark = 0;                   /* nor tvmark= */
             g_cfg.dualshock = 0;                /* nor dualshock=: a digital pad then */
             continue;
         }
@@ -237,6 +238,7 @@ static void parse_script(const char *s) {
         }
         if (!strncmp(tok, "animalmarks=", 12)) { g_cfg.animalmarks = atoi(tok + 12); continue; }
         if (!strncmp(tok, "mailmark=", 9)) { g_cfg.mailmark = atoi(tok + 9); continue; }
+        if (!strncmp(tok, "tvmark=", 7)) { g_cfg.tvmark = atoi(tok + 7); continue; }
         if (!strncmp(tok, "randomnames=", 12)) { g_cfg.randomnames = atoi(tok + 12); continue; }
         if (!strncmp(tok, "split=", 6)) { g_split = atoi(tok + 6); continue; }
         if (!strncmp(tok, "cheats@", 7) && n_cheat_ev < CHEAT_EVENTS) {
@@ -612,6 +614,7 @@ int platform_init(void) {
             if (g_jukebox) fprintf(rec_file, "jukebox=%d\n", g_jukebox);   /* the music changes the game's RAM */
             if (g_cfg.animalmarks) fprintf(rec_file, "animalmarks=%d\n", g_cfg.animalmarks);
             if (g_cfg.mailmark) fprintf(rec_file, "mailmark=%d\n", g_cfg.mailmark);
+            if (g_cfg.tvmark) fprintf(rec_file, "tvmark=%d\n", g_cfg.tvmark);
             if (g_cfg.randomnames) fprintf(rec_file, "randomnames=%d\n", g_cfg.randomnames);
             if (g_split) fprintf(rec_file, "split=1\n");     /* the farmers in different places (machine.c) */
             fprintf(rec_file, "cheats=%d:%d:%d:%d:%d:%d\n", g_cfg.cheat_money, g_cfg.cheat_stamina, g_cfg.cheat_clock,
