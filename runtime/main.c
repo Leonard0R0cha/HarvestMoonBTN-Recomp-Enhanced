@@ -273,6 +273,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "jukebox")) jukebox_set(atoi(val));     /* the F7 overlay saves it */
     else if (!strcmp(key, "animalmarks")) g_cfg.animalmarks = atoi(val);
     else if (!strcmp(key, "mailmark")) g_cfg.mailmark = atoi(val);
+    else if (!strcmp(key, "tvmark")) g_cfg.tvmark = atoi(val);
     else if (!strcmp(key, "clock24")) g_cfg.clock24 = atoi(val);
     else if (!strcmp(key, "randomnames")) g_cfg.randomnames = atoi(val);
     else if (!strcmp(key, "split")) g_split = atoi(val) != 0;      /* the farmers in different places (machine.c) */

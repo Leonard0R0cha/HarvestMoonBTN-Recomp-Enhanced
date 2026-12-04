@@ -338,21 +338,43 @@ void animal_marks(CPU *c) {
     c->lo = lo;
 }
 
-/* A letter over the mailbox (mailmark): while a letter waits in it, an envelope over the farm's
+/* Marks over an X spot of the area, drawn after the farmer is drawn (800C9E90, on the horse
+ * 800CA580), once a frame for each run, as the animals' marks. The spots are the area's X spots
+ * (8009F78C + 16, 50 x 44 bytes: +0 the kind, +2 the number, +14 / +18 .. +20 / +24 the box); the
+ * mark goes over the middle of the box. Its picture is in VRAM the game never uses (924-927 x 13-24,
+ * the HUD font's page as the others), with their palette: the mailbox is on the farm and the TV in
+ * the house, so both share that place (sent again each frame one is drawn).
+ *
+ * A letter over the mailbox (mailmark): while a letter waits in it, an envelope over the farm's
  * mailbox. The mail waiting is a queue of 20 entries of 4 bytes at 8007121C (+0 the text, +2 -1 when
  * empty); X on the mailbox (800F24B0, from the X routine 800C7AC0) reads the first and moves the
- * rest up (800F2724). The mailbox is the area's X spot (8009F78C + 16, 50 x 44 bytes) of kind 4000
- * and number 6; the envelope goes over the middle of its box (+14 / +18 .. +20 / +24). Drawn after the
- * farmer is drawn (800C9E90, on the horse 800CA580), once a frame for each run, as the animals' marks. Its picture is in
- * VRAM the game never uses (924-927 x 13-24, the HUD font's page as the others), with their palette. */
+ * rest up (800F2724). The mailbox is the spot of kind 4000 and number 6.
+ *
+ * A TV over the TV on Saturdays (tvmark): TV Shopping (kitchen things) is on Saturdays. The day of
+ * the week is the halfword 80070CF6 (0 Sunday, 6 Saturday; the TV's phone order 80117414 asks 6).
+ * The TV is the house's spot of kind 4000 and number 3 (800C7CA0 -> 80107F38); the house is area
+ * kind 2 (800A0466). Watching it (80108A24, from 8010853C) keeps the day (year * 120 + season * 30
+ * + day - 1) in the halfword 8007AFD8 and moves on the 9 things' bytes at 8007AFDA (0 not yet shown,
+ * 1 shown today, 2 its advert seen (80108B8C, text 600 + n), 3 ordered, 255 owned). The mark goes
+ * once that day's advert is seen or ordered, or when all 9 are owned. */
 #define MAIL_QUEUE 0x8007121Cu
 #define SPOTS 0x8009F79Cu
 #define SPOT_SIZE 44u
 #define SPOT_COUNT 50u
 #define SPOT_KIND 0x4000
 #define MAILBOX 6
+#define TV_SPOT 3
+#define HOUSE_KIND 2
+#define AREA_KIND 0x800A0466u
+#define WEEKDAY 0x80070CF6u
+#define SATURDAY 6
+#define TV_DAY 0x8007AFD8u
+#define TV_THINGS 0x8007AFDAu
+#define TV_COUNT 9
 #define MAIL_LIFT 260               /* the point over the mailbox */
+#define TV_LIFT 330                 /* ... over the TV */
 #define MAIL_ABOVE 12
+#define TV_ABOVE 18
 #define MAIL_X 924
 #define MAIL_Y 13
 
@@ -370,26 +392,39 @@ static const char *const envelope[ICON] = {
     "############",
     "............" };
 
-static void send_envelope(void) {
+static const char *const tv[ICON] = {
+    "..#.....#...",
+    "...#...#....",
+    "....#.#.....",
+    "############",
+    "#BBBBBBBBBB#",
+    "#B#######bB#",
+    "#B#uuuuu#yB#",
+    "#B#uUuuu#bB#",
+    "#B#uuuuu#rB#",
+    "#B#######bB#",
+    "############",
+    ".##......##." };
+
+static void send_picture(const char *const pic[ICON]) {
     static uint64_t sent[3] = { ~0ull, ~0ull, ~0ull };
-    static uint16_t pic[ICON][4];
-    static int drawn;
+    static const char *const *last[3];
+    uint16_t px[ICON][4];
     int s = g_machine ? 2 : g_view2_run ? 1 : 0;
-    if (sent[s] == frame_count()) return;
+    if (sent[s] == frame_count() && last[s] == pic) return;
     sent[s] = frame_count();
+    last[s] = pic;
     if (!made) make_icons();
-    if (!drawn) {
-        for (int y = 0; y < ICON; y++)
-            for (int x = 0; x < ICON; x++)
-                pic[y][x / 4] |= (uint16_t)(colour_of(envelope[y][x]) << (x % 4 * 4));
-        drawn = 1;
-    }
+    memset(px, 0, sizeof px);
+    for (int y = 0; y < ICON; y++)
+        for (int x = 0; x < ICON; x++)
+            px[y][x / 4] |= (uint16_t)(colour_of(pic[y][x]) << (x % 4 * 4));
     gpu_write_gp0(0xA0000000u);
     gpu_write_gp0((uint32_t)MAIL_Y << 16 | MAIL_X);
     gpu_write_gp0((uint32_t)ICON << 16 | 4);
     for (int y = 0; y < ICON; y++)
         for (int x = 0; x < 4; x += 2)
-            gpu_write_gp0(pic[y][x] | (uint32_t)pic[y][x + 1] << 16);
+            gpu_write_gp0(px[y][x] | (uint32_t)px[y][x + 1] << 16);
     gpu_write_gp0(0xA0000000u);
     gpu_write_gp0((uint32_t)CLUT_Y << 16 | CLUT_X);
     gpu_write_gp0(1u << 16 | 16);
@@ -397,17 +432,15 @@ static void send_envelope(void) {
         gpu_write_gp0(clut[i] | (uint32_t)clut[i + 1] << 16);
 }
 
-/* after the farmer is drawn */
-void mail_mark(CPU *c) {
-    static uint64_t done[3] = { ~0ull, ~0ull, ~0ull };
-    if (!g_cfg.mailmark || MEM_R8(MAIL_QUEUE + 2) == 0xFF) return;
-    if (MEM_R32(HELD) & HELD_MASK || MEM_R8(HELD_B)) return;
+/* the picture over the spot (kind 4000, number id) of the area: lift over its floor, then above
+ * pixels higher; front: in front of all the area (the house's model is sorted behind the TV's point) */
+static void spot_mark(CPU *c, int id, int lift, int above, int front, const char *const pic[ICON], uint64_t done[3]) {
     int s = g_machine ? 2 : g_view2_run ? 1 : 0;
     if (done[s] == frame_count()) return;  /* the second farmer's sprite too */
     uint32_t e = 0;
     for (uint32_t i = 0; i < SPOT_COUNT && !e; i++) {
         uint32_t at = SPOTS + i * SPOT_SIZE;
-        if (MEM_R16(at) == SPOT_KIND && MEM_R16(at + 2) == MAILBOX) e = at;
+        if (MEM_R16(at) == SPOT_KIND && MEM_R16(at + 2) == id) e = at;
     }
     if (!e) return;
     done[s] = frame_count();
@@ -417,20 +450,21 @@ void mail_mark(CPU *c) {
     uint32_t fsp = c->r[29] - 0x100;
     uint32_t pos = fsp + 0x40, spot = fsp + 0x48;
     MEM_W16(pos, (uint16_t)(((int16_t)MEM_R16(e + 14) + (int16_t)MEM_R16(e + 20)) / 2));
-    MEM_W16(pos + 2, (uint16_t)((int16_t)MEM_R16(e + 16) - MAIL_LIFT));
+    MEM_W16(pos + 2, (uint16_t)((int16_t)MEM_R16(e + 16) - lift));
     MEM_W16(pos + 4, (uint16_t)(((int16_t)MEM_R16(e + 18) + (int16_t)MEM_R16(e + 24)) / 2));
     MEM_W16(pos + 6, 0);
     c->r[29] = fsp;
     int32_t depth = (int32_t)call4(c, PROJECT_AT, spot, pos, 0, 0);
     int sx = (int32_t)MEM_R32(spot), sy = (int32_t)MEM_R32(spot + 4);
-    int x = sx - ICON / 2, y = sy - MAIL_ABOVE - ICON;
+    int x = sx - ICON / 2, y = sy - above - ICON;
     uint32_t base = MEM_R32(c->r[28] + 332);
     uint32_t end = MEM_R32(base + 300) + MEM_R32(base + 296);
     if (depth > 0 && x >= 4 && x + ICON <= 316 && y >= 4 && y <= 212 &&
         MEM_R32(PRIM_AT) + PRIM_SIZE + 64 <= end) {
-        send_envelope();
+        send_picture(pic);
         int at = depth / 4 - 1;
         at = at < 0 ? 0 : at >= OT_SIZE ? OT_SIZE - 1 : at;
+        if (front) at = 1;
         uint32_t ot = MEM_R32(MEM_R32(GFX) + 288) + (uint32_t)at * 4;
         c->r[29] = fsp;
         uint32_t p = call4(c, ALLOC_AT, PRIM_SIZE, 0, 0, 0);
@@ -439,4 +473,27 @@ void mail_mark(CPU *c) {
     memcpy(c->r, regs, sizeof regs);
     c->hi = hi;
     c->lo = lo;
+}
+
+/* Saturday, in the house, and that day's advert not yet seen */
+static int tv_shopping_left(void) {
+    if (MEM_R16(WEEKDAY) != SATURDAY || (int16_t)MEM_R16(AREA_KIND) != HOUSE_KIND) return 0;
+    int owned = 0, seen = 0;
+    for (int i = 0; i < TV_COUNT; i++) {
+        uint8_t b = MEM_R8(TV_THINGS + i);
+        owned += b == 0xFF;
+        seen |= b == 2 || b == 3;
+    }
+    if (owned == TV_COUNT) return 0;
+    uint16_t day = (uint16_t)(MEM_R16(DATE) * 120 + MEM_R16(DATE + 2) * 30 + MEM_R16(DATE + 4));
+    return !(seen && MEM_R16(TV_DAY) == day);
+}
+
+/* after the farmer is drawn */
+void mail_mark(CPU *c) {
+    static uint64_t mail_done[3] = { ~0ull, ~0ull, ~0ull }, tv_done[3] = { ~0ull, ~0ull, ~0ull };
+    if (!g_cfg.mailmark && !g_cfg.tvmark) return;
+    if (MEM_R32(HELD) & HELD_MASK || MEM_R8(HELD_B)) return;
+    if (g_cfg.mailmark && MEM_R8(MAIL_QUEUE + 2) != 0xFF) spot_mark(c, MAILBOX, MAIL_LIFT, MAIL_ABOVE, 0, envelope, mail_done);
+    if (g_cfg.tvmark && tv_shopping_left()) spot_mark(c, TV_SPOT, TV_LIFT, TV_ABOVE, 1, tv, tv_done);
 }
