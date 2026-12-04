@@ -2368,17 +2368,22 @@ typedef struct {
     unsigned pack;                  /* g_texpack_gen then (img: of the pack as it was read) */
     int32_t u, v, w, h;
     uint32_t tp_x, tp_y, mode;
+    int glyph;                      /* texpack_glyph's, or -1 */
     uint16_t clut[256];
 } BoxKey;
 static BoxKey box_keys[64];
+static int box_glyph;               /* the last texpack_box's texture: texpack_glyph's, or -1 */
 
 static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
 {
     static uint16_t box[256 * 256];
     int32_t x, y;
     uint64_t key;
+    const TexImage *img;
     BoxKey *e = NULL;
     uint32_t ncl = S.tex_mode == 0 ? 16u : S.tex_mode == 1 ? 256u : 0u;
+    int g = -1;
+    box_glyph = -1;
     if (S.tw_and_u != 0xFFu || S.tw_or_u || S.tw_and_v != 0xFFu || S.tw_or_v || w < 1 || h < 1 || w > 256 || h > 256)
         return NULL;
     /* the GPU's own VRAM and CLUT (not a band worker's), and nothing to dump */
@@ -2388,8 +2393,10 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
         e = &box_keys[(m ^ (m >> 6)) & 63u];
         if (e->gen && e->u == u0 && e->v == v0 && e->w == w && e->h == h && e->tp_x == S.tp_x && e->tp_y == S.tp_y &&
             e->mode == S.tex_mode && !memcmp(e->clut, tex_clut, ncl * sizeof *tex_clut) && vg_page_clean(e->gen) &&
-            e->pack == __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE))
+            e->pack == __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE)) {
+            box_glyph = e->glyph;
             return e->img;
+        }
     }
     for (y = 0; y < h; y++)
         for (x = 0; x < w; x++)
@@ -2399,11 +2406,25 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
     if (g_texdump)
         texpack_dump(key, w, h, box);
 #endif
+    img = g_texpack ? texpack_find(key) : NULL;
+    /* button prompts: a glyph of the font (4-bit 8x12 or 12x12), by its indices; a pack's own image first */
+    if (!img && g_btnstyle && S.tex_mode == 0 && (w == 8 || w == 12) && h == 12) {
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                uint32_t tu = (uint32_t)(u0 + x);
+                box[y * w + x] = (uint16_t)((tex_vram[((S.tp_y + (uint32_t)(v0 + y)) & 511u) << 10 | ((S.tp_x + (tu >> 2)) & 1023u)] >>
+                                             ((tu & 3u) << 2)) & 0xFu);
+            }
+        g = texpack_glyph(w, h, box);
+        img = texpack_button(g);
+    }
+    box_glyph = g;
     if (!e)
-        return g_texpack ? texpack_find(key) : NULL;
+        return img;
+    e->glyph = g;
     e->gen = vg_gen;
     e->pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE);
-    e->img = g_texpack ? texpack_find(key) : NULL;
+    e->img = img;
     e->u = u0;
     e->v = v0;
     e->w = w;
@@ -2413,6 +2434,36 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
     e->mode = S.tex_mode;
     memcpy(e->clut, tex_clut, ncl * sizeof *tex_clut);
     return e->img;
+}
+
+/* Button prompts: the letters L / R and 1 / 2 side by side (L1 R1 L2 R2 on the "How to operate" page),
+ * drawn as one button: texpack_pair's half for each. The two are separate rectangles, either drawn
+ * first: the last 512 8x12 glyph rectangles are kept (where, which), and a letter looks for its other
+ * half among them, the newest drawn there. A page drawn again each frame finds both from its second
+ * frame on (the first: the second drawn only). k: texpack_glyph's (-1 any other glyph: only kept). */
+static struct { int32_t x, y; int k; } glyphs_seen[512];
+static uint32_t glyphs_drawn;
+
+static const TexImage *letter_pair(int32_t x, int32_t y, int k)
+{
+    int letter = k == 8 || k == 9, o = -1;
+    int32_t px = letter ? x + 8 : x - 8;
+    uint32_t n = glyphs_drawn < 512u ? glyphs_drawn : 512u, i;
+    for (i = 1; i <= n && k >= 8; i++) {
+        uint32_t j = (glyphs_drawn - i) & 511u;
+        if (glyphs_seen[j].x == px && glyphs_seen[j].y == y) {
+            o = glyphs_seen[j].k;
+            break;
+        }
+    }
+    glyphs_seen[glyphs_drawn & 511u].x = x;
+    glyphs_seen[glyphs_drawn & 511u].y = y;
+    glyphs_seen[glyphs_drawn & 511u].k = k;
+    glyphs_drawn++;
+    if (k < 8 || (letter ? o != 10 && o != 11 : o != 8 && o != 9))
+        return NULL;
+    /* l1 r1 l2 r2: the letter (8 L, 9 R), the digit (10 1, 11 2) */
+    return texpack_pair(letter ? (k - 8) + (o - 10) * 2 : (o - 8) + (k - 10) * 2, !letter);
 }
 
 /* ... for a 2D sprite quad v built at a projected point (tagged t: people, animals, items), by the
@@ -3540,6 +3591,7 @@ static void cmd_rect(const uint32_t *p)
 
     const PgxpWord *t = NULL;
     const TexImage *rep = NULL;
+    int pair = 0;
     PgxpWord ttmp;
     float sx = 1.0f, sy = 1.0f;
     int32_t period = 0;
@@ -3566,11 +3618,14 @@ static void cmd_rect(const uint32_t *p)
     }
     /* texture packs: any textured rectangle (field objects, HUD, text, menus), by its texels; not
      * flipped ones (the hardware reads those from another box) */
-    if ((TH.buf || VK_TAGS) && tex && (g_texpack || g_texdump) && !S.flip_x && !S.flip_y &&
-        (rep = texpack_box((int32_t)u, (int32_t)v, w, h)) != NULL) {
+    if ((TH.buf || VK_TAGS) && tex && (g_texpack || g_texdump || g_btnstyle) && !S.flip_x && !S.flip_y &&
+        (rep = texpack_box((int32_t)u, (int32_t)v, w, h)) == NULL && g_btnstyle && w == 8 && h == 12 && S.tex_mode == 0)
+        pair = (rep = letter_pair(x, y, box_glyph)) != NULL;
+    if (rep) {
         /* an HD image (the HUD's or an untagged rectangle's, unmodulated, with more pixels than
-         * the copy shows): drawn thinner here, shown whole over the picture (HdRect) */
-        if (g_hd_images && period == 0 && sy == 1.0f && (!t || IS_HUD(t->cx)) && (raw || color == 0x808080u) &&
+         * the copy shows): drawn thinner here, shown whole over the picture (HdRect); not a letter
+         * pair's half (the two HD copies would leave a seam between them) */
+        if (g_hd_images && !pair && period == 0 && sy == 1.0f && (!t || IS_HUD(t->cx)) && (raw || color == 0x808080u) &&
             rep->w > w * hd_scale() && rep->h > h * hd_scale()) {
             int rad = (int)ceilf(0.5f * (float)rep->w / (float)(w * hd_scale())) + 1;
             HD_ADD(rep, x, y, w, h, t ? t : &hud_untagged, sx);

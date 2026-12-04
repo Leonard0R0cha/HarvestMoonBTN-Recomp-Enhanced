@@ -359,6 +359,195 @@ int texpack_load3d(const char *dir)
     return nimgs3;
 }
 
+/* Button prompts (hmbtn.ini buttonprompts): the font's PS button glyphs drawn with an image of
+ * button-styles/<style>/ instead, in the upscaled picture. A glyph is found by the hash of its 4-bit
+ * indices (texpack_key of them), so in any of the font's inks: the USA font's 8x12 cells (codes 6Eh x,
+ * 6Dh o, 70h square, 6Fh triangle; the translations' fonts keep them) and the Japanese one's 12x12 (212,
+ * 211, 214, 213). button: ps_buttons' order (4 cross .. 7 triangle); bx, by, bw: the glyph's box in
+ * texels, which the style's square image covers. */
+int g_btnstyle;
+static const struct { uint64_t key; int w, h, button; float bx, by, bw; } glyphs[] = {
+    { 0x6974f5d028d4c50full, 8, 12, 4, 0, 1.5f, 8 },  { 0xa6842f70c1dda909ull, 8, 12, 5, 0, 1.5f, 8 },
+    { 0x3263f8454352fffdull, 8, 12, 6, 0, 1.5f, 8 },  { 0x7d0cc52dcd690dbfull, 8, 12, 7, 0, 1.5f, 8 },
+    { 0x03057acae98aac50ull, 12, 12, 4, 1, 1, 10 },   { 0x6f8f2e34abb12fdeull, 12, 12, 5, 1, 1, 10 },
+    { 0xfb9e848f5dfdd563ull, 12, 12, 6, 1, 1, 10 },   { 0x8a692ce52ec4c87full, 12, 12, 7, 1, 1, 10 },
+};
+#define NGLYPHS (int)(sizeof glyphs / sizeof *glyphs)
+static TexImage btn_img[NGLYPHS];
+/* The shoulder buttons have no glyph: the "How to operate" page writes them as two letters, L or R then
+ * 1 or 2 (USA 8x12 cells 11 L, 17 R, 65 1, 66 2), which the GPU finds side by side (gpu.c letter_pair).
+ * Such a pair is drawn as one button: the style's square image over the two cells (16x12 texels; the
+ * image's box 14 texels from 1,-1.5, its middle where the round buttons' is), cut in two, a half for
+ * each letter's rectangle. pair_img: l1 r1 l2 r2 (ps_buttons' 8 .. 11), [0] the letter's half, [1] the
+ * digit's. */
+static const uint64_t letters[4] = { 0x16803953d9dafd45ull, 0x25d9f552e9958faaull, 0x8aa75a0deb435834ull,
+                                     0x4b25e9782c3e20adull };   /* L R 1 2 */
+static TexImage pair_img[4][2];
+
+/* A binding's file name: lower case, a space as '-', any other character but a-z 0-9 as '_' and its
+ * hex code (tools/button_styles.py file_name) */
+static void button_file(const char *name, char *out, size_t n)
+{
+    size_t k = 0;
+    for (; *name && k + 4 < n; name++) {
+        unsigned char c = (unsigned char)*name;
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')) out[k++] = (char)c;
+        else if (c >= 'A' && c <= 'Z') out[k++] = (char)(c - 'A' + 'a');
+        else if (c == ' ') out[k++] = '-';
+        else k += (size_t)snprintf(out + k, n - k, "_%02x", c);
+    }
+    out[k] = 0;
+}
+
+/* the square image in im put over the box (bx, by, bw texels) of a cw x ch texel cell: im becomes the
+ * cell's image (s pixels a texel, s = its width / bw), transparent around the box */
+static int button_cell(TexImage *im, int cw, int ch, float bx, float by, float bw)
+{
+    int s = (int)((float)im->w / bw + 0.5f), W = cw * s, H = ch * s, ox = (int)(bx * (float)s), oy = (int)(by * (float)s), x, y;
+    uint16_t *px = calloc((size_t)W * H, sizeof *px), *pc = im->pc ? calloc((size_t)W * H, sizeof *pc) : NULL;
+    uint8_t *a = im->a ? calloc((size_t)W * H, 1) : NULL;
+    uint32_t *c8 = im->c8 ? calloc((size_t)W * H, sizeof *c8) : NULL;
+    if (s < 1 || !px || (im->pc && !pc) || (im->a && !a) || (im->c8 && !c8)) {
+        free(px);
+        free(pc);
+        free(a);
+        free(c8);
+        return 0;
+    }
+    for (y = 0; y < im->h; y++)
+        for (x = 0; x < im->w; x++) {
+            int tx = ox + x, ty = oy + y, i = y * im->w + x, o = ty * W + tx;
+            if (tx < 0 || ty < 0 || tx >= W || ty >= H)
+                continue;
+            px[o] = im->px[i];
+            if (pc) pc[o] = im->pc[i];
+            if (a) a[o] = im->a[i];
+            if (c8) c8[o] = im->c8[i];
+        }
+    free(im->px);
+    free(im->pc);
+    free(im->a);
+    free(im->c8);
+    im->px = px;
+    im->pc = pc;
+    im->a = a;
+    im->c8 = c8;
+    im->w = W;
+    im->h = H;
+    return 1;
+}
+
+static void image_free(TexImage *im)
+{
+    free(im->px);
+    free(im->pc);
+    free(im->a);
+    free(im->c8);
+    memset(im, 0, sizeof *im);
+}
+
+/* button b's image (ps_buttons' order) of the style, put over a cw x ch cell (button_cell); 0 if none */
+static int button_image(TexImage *im, const char *dir, int style, int b, const char *bind, int cw, int ch, float bx,
+                        float by, float bw)
+{
+    static const char *const ps[] = { "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2" };
+    char file[400], path[1200];
+    if (style == 1)
+        snprintf(file, sizeof file, "ps/%s", ps[b - 4]);
+    else {
+        button_file(bind, path, sizeof path);
+        snprintf(file, sizeof file, "%s/%s", style == 2 ? "xbox" : "pc", path);
+    }
+    snprintf(path, sizeof path, "%s/%s.png", dir, file);
+    memset(im, 0, sizeof *im);
+    if (!(im->px = png_load(path, &im->w, &im->h, &im->a, &im->pc, &im->c8)) || !button_cell(im, cw, ch, bx, by, bw)) {
+        LOGW("button prompts: no %s (that button stays as it is)", path);
+        image_free(im);
+        return 0;
+    }
+    return 1;
+}
+
+/* the columns x0 .. x0 + w - 1 of im */
+static int image_cut(TexImage *out, const TexImage *im, int x0, int w)
+{
+    int y;
+    memset(out, 0, sizeof *out);
+    out->w = w;
+    out->h = im->h;
+    out->px = malloc((size_t)w * im->h * sizeof *out->px);
+    out->pc = im->pc ? malloc((size_t)w * im->h * sizeof *out->pc) : NULL;
+    out->a = im->a ? malloc((size_t)w * im->h) : NULL;
+    out->c8 = im->c8 ? malloc((size_t)w * im->h * sizeof *out->c8) : NULL;
+    if (!out->px || (im->pc && !out->pc) || (im->a && !out->a) || (im->c8 && !out->c8)) {
+        image_free(out);
+        return 0;
+    }
+    for (y = 0; y < im->h; y++) {
+        size_t o = (size_t)y * w, i = (size_t)y * im->w + x0;
+        memcpy(out->px + o, im->px + i, w * sizeof *out->px);
+        if (out->pc) memcpy(out->pc + o, im->pc + i, w * sizeof *out->pc);
+        if (out->a) memcpy(out->a + o, im->a + i, w);
+        if (out->c8) memcpy(out->c8 + o, im->c8 + i, w * sizeof *out->c8);
+    }
+    return 1;
+}
+
+int texpack_buttons(const char *dir, int style, const char *const bind[8])
+{
+    int i, n = 0;
+    g_btnstyle = 0;
+    for (i = 0; i < NGLYPHS && style >= 1 && style <= 3; i++) {
+        TexImage *im = &btn_img[i];
+        if (!button_image(im, dir, style, glyphs[i].button, bind[glyphs[i].button - 4], glyphs[i].w, glyphs[i].h,
+                          glyphs[i].bx, glyphs[i].by, glyphs[i].bw))
+            continue;
+        im->key = glyphs[i].key ^ (0x42544E0000000000ull + (uint64_t)style);   /* Vulkan keeps images by key */
+        make_mips(im);
+        n++;
+    }
+    for (i = 0; i < 4 && style >= 1 && style <= 3; i++) {
+        TexImage whole;
+        int k;
+        if (!button_image(&whole, dir, style, 8 + i, bind[4 + i], 16, 12, 1, -1.5f, 14))
+            continue;
+        for (k = 0; k < 2; k++) {
+            TexImage *im = &pair_img[i][k];
+            if (!image_cut(im, &whole, k * whole.w / 2, whole.w / 2))
+                continue;
+            im->key = letters[k ? 2 + i / 2 : i % 2] ^ (0x42544E0000000000ull + (uint64_t)(style << 4 | i << 1 | k));
+            make_mips(im);
+        }
+        image_free(&whole);
+        n++;
+    }
+    g_btnstyle = n ? style : 0;
+    return n;
+}
+
+int texpack_glyph(int w, int h, const uint16_t *idx)
+{
+    uint64_t k = texpack_key(w, h, idx);
+    int i;
+    for (i = 0; i < NGLYPHS; i++)
+        if (glyphs[i].key == k && glyphs[i].w == w && glyphs[i].h == h)
+            return i;
+    for (i = 0; i < 4 && w == 8 && h == 12; i++)
+        if (letters[i] == k)
+            return 8 + i;
+    return -1;
+}
+
+const TexImage *texpack_button(int g)
+{
+    return g >= 0 && g < NGLYPHS && btn_img[g].px ? &btn_img[g] : NULL;
+}
+
+const TexImage *texpack_pair(int pair, int half)
+{
+    return pair_img[pair & 3][half & 1].px ? &pair_img[pair & 3][half & 1] : NULL;
+}
+
 int g_hd_images;
 int g_smooth_sprites = 1;
 

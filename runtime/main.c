@@ -52,6 +52,7 @@ int platform_3d_scene(void);
 void platform_shutdown(void);
 void platform_error_box(const char *title, const char *msg);
 bool platform_set_binding(const char *key, const char *val);
+void platform_first_binding(int pad, int i, char *out, size_t n);
 
 void log_msg(int level, const char *fmt, ...) {
     static const char *tag[] = { "ERROR", "WARN", "INFO", "DEBUG", "TRACE" };
@@ -218,6 +219,15 @@ static void set_widescreen(const char *val) {
     else LOGW("unknown widescreen '%s' (off, 16:9, 16:10, 21:9, ...)", val);
 }
 
+/* buttonprompts: classic, ps, xbox or pc (texpack.c g_btnstyle) */
+static int button_style(const char *val) {
+    static const char *const names[] = { "classic", "ps", "xbox", "pc" };
+    for (int i = 0; i < 4; i++)
+        if (!strcmp(val, names[i]) || (val[0] == '0' + i && !val[1])) return i;
+    LOGW("unknown buttonprompts '%s' (classic, ps, xbox or pc)", val);
+    return 0;
+}
+
 static void set_option(const char *key, const char *val) {
     if (!strcmp(key, "disc")) snprintf(g_cfg.disc_path, sizeof g_cfg.disc_path, "%s", val);
     else if (!strcmp(key, "savedir")) snprintf(g_cfg.save_dir, sizeof g_cfg.save_dir, "%s", val);
@@ -243,6 +253,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "dumptextures3d")) g_cfg.dumptextures3d = atoi(val);
     else if (!strcmp(key, "portraits")) g_cfg.portraits = atoi(val);
     else if (!strcmp(key, "hdimages")) g_cfg.hdimages = atoi(val);
+    else if (!strcmp(key, "buttonprompts")) g_cfg.buttonprompts = button_style(val);
     else if (!strcmp(key, "smoothsprites")) g_cfg.smoothsprites = atoi(val);
     else if (!strcmp(key, "truecolor")) g_cfg.truecolor = atoi(val);
     else if (!strcmp(key, "widescreen")) set_widescreen(val);
@@ -439,6 +450,7 @@ static void usage(void) {
            "  --no-artfix           leave the palettes the original game ships broken as they are\n"
            "  --portraits           redrawn dialogue portraits from textures/portraits/ (needs --upscale 2+)\n"
            "  --no-hdimages         pack images (portraits) at the picture's resolution, not the window's\n"
+           "  --buttonprompts S     the PS button glyphs in texts as: classic, ps, xbox or pc (needs --upscale 2+)\n"
            "  --no-smoothsprites    pack images drawn with their pixels as they are (nearest), not filtered\n"
            "  --dumptextures        write the 2D sprites' textures to textures/dump/ (needs --upscale 2+)\n"
            "  --texturepack3d       draw 3D models, floors and walls with the images in textures/3d/ (needs --pgxp)\n"
@@ -588,6 +600,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--portraits")) g_cfg.portraits = 1;
         else if (!strcmp(a, "--no-portraits")) g_cfg.portraits = 0;
         else if (!strcmp(a, "--hdimages")) g_cfg.hdimages = 1;
+        else if (!strcmp(a, "--buttonprompts")) { g_cfg.buttonprompts = button_style(nx); i++; }
         else if (!strcmp(a, "--no-hdimages")) g_cfg.hdimages = 0;
         else if (!strcmp(a, "--smoothsprites")) g_cfg.smoothsprites = 1;
         else if (!strcmp(a, "--no-smoothsprites")) g_cfg.smoothsprites = 0;
@@ -818,6 +831,18 @@ int main(int argc, char **argv) {
             LOGI("dumping textures to %s", dir);
         }
     }
+    if (g_cfg.buttonprompts && gpu_upscale() < 2 && !(vk && g_cfg.upscale > 1))
+        LOGW("button prompts need upscale 2 or more");
+    else if (g_cfg.buttonprompts) {
+        char dir[1200], b[8][128];
+        const char *bind[8] = { b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] };
+        for (int i = 0; i < 8; i++)     /* cross .. triangle, l1 .. r2: the controller's or the keyboard's */
+            platform_first_binding(g_cfg.buttonprompts == 2, 4 + i, b[i], sizeof b[i]);
+        snprintf(dir, sizeof dir, "%sbutton-styles", exe_dir);
+        LOGI("button prompts: %d of the PS buttons in texts drawn anew", texpack_buttons(dir, g_cfg.buttonprompts, bind));
+        g_hd_images = g_cfg.hdimages;
+        g_smooth_sprites = g_cfg.smoothsprites;
+    }
     if ((g_cfg.texturepack3d || g_cfg.dumptextures3d) && !g_pgxp)
         LOGW("3D texture packs need pgxp (and upscale 2 or more)");
     else if (g_cfg.texturepack3d || g_cfg.dumptextures3d) {
@@ -837,7 +862,7 @@ int main(int argc, char **argv) {
     }
     /* sprite quads at projected points are found by their tags, so texture packs record tags too
      * (without pgxp and widescreen they don't move or scale anything) */
-    g_sprite_tags = (gpu_upscale() > 1 || (vk && g_cfg.upscale > 1)) && (g_pgxp || g_cfg.ws_w || g_texpack || g_texdump || g_texpack3d || g_texdump3d);
+    g_sprite_tags = (gpu_upscale() > 1 || (vk && g_cfg.upscale > 1)) && (g_pgxp || g_cfg.ws_w || g_texpack || g_texdump || g_texpack3d || g_texdump3d || g_btnstyle);
     if (g_cfg.interp && g_pgxp) gpu_interp_enable();
     else if (g_cfg.interp) LOGW("interp needs upscale 2 or more and pgxp");
     p2view_init();

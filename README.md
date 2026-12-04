@@ -44,7 +44,8 @@ your USA disc stays as it is):
 - **Graphics:** internal resolution 2–4× (up to 8× with the Vulkan renderer), precise 3D
   vertices (PGXP) without the holes they open, perspective-correct textures, 2D objects that
   scale with depth, widescreen (16:9, 16:10, 21:9) including the title screen and menus, a
-  camera that moves at 60 fps, texture packs and redrawn portraits
+  camera that moves at 60 fps, texture packs, redrawn portraits and button prompts in PlayStation,
+  Xbox or keyboard style
   ([docs/GRAPHICS.md](docs/GRAPHICS.md))
 - **Co-op:** two farmers on one PC, or online with a friend ([Co-op](#co-op))
 - **Time savers:** shorter loading, quicker menus and text, cutscenes at full speed, saving
@@ -326,6 +327,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `interp` | `1` | `1` = 60 fps camera: the camera and the 3D scenery move every VBlank while the game runs at 30 (needs `pgxp`; 3 extra CPU threads, shows 30 pictures a second where the PC can't keep up) |
 |  | `texturepack` | `0` | `1` = draw 2D sprites (people, animals, field objects, text, HUD) with the replacement images in `textures/` next to the game ([texture packs](docs/GRAPHICS.md#texture-packs); needs `upscale` 2+) |
 |  | `portraits` | `0` | `1` = draw the dialogue portraits with the redrawn images in `textures/portraits/` (same format as a texture pack, switched on and off on its own; needs `upscale` 2+; the launcher downloads them the first time) |
+|  | `buttonprompts` | `classic` | the PlayStation buttons in texts and menus (○ × △ □, and L1 R1 L2 R2 on the "How to operate" page): `classic` = the game's own, `ps` = new PlayStation symbols, `xbox` = the controller button each is bound to (`pad_*`: A B X Y, LB ...), `pc` = a key cap of the first key each is bound to (`key_*`); Start and Select, written as words, stay ([button prompts](docs/GRAPHICS.md#button-prompts); needs `upscale` 2+) |
 |  | `smoothsprites` | `1` | `1` = texture pack images are smoothed where they are drawn scaled, their edges too (`0`: their pixels as they are, for pixel art); semi-transparent edges in an image are blended either way |
 |  | `dumptextures` | `0` | `1` = write each 2D sprite texture the game shows to `textures/dump/`, to draw a texture pack from (needs `upscale` 2+) |
 |  | `texturepack3d` | `0` | `1` = draw the 3D world (floors, walls, grass, water, furniture) with the replacement images in `textures/3d/` ([3D texture packs](docs/GRAPHICS.md#3d-texture-packs); needs `pgxp` and `upscale` 2+; costs the `cpu` renderer some speed) |
@@ -360,7 +362,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 Command line options: `--fullscreen`, `--no-vsync`, `--scale N`, `--scaling MODE`, `--renderer cpu|vulkan`, `--upscale N`,
 `--drawthreads N`, `--pgxp`, `--crackfix`, `--perspective`, `--no-sprite-depth`, `--widescreen W:H`,
 `--interp` / `--no-interp`, `--texturepack` / `--no-texturepack`, `--portraits` / `--no-portraits`,
-`--dumptextures`, `--texturepack3d` / `--no-texturepack3d`, `--dumptextures3d`, `--fastcd`, `--no-autoslot`, `--card N`, `--overclock N`, `--savedir DIR`,
+`--buttonprompts classic|ps|xbox|pc`, `--dumptextures`, `--texturepack3d` / `--no-texturepack3d`, `--dumptextures3d`, `--fastcd`, `--no-autoslot`, `--card N`, `--overclock N`, `--savedir DIR`,
 `--p2`, `--split`, `--p2view-upscale N`, `--host [PORT]`, `--join ADDRESS[:PORT]`, `--netdelay N`,
 `--verify-data`, `--log 0..4`, and a disc image or data pack path. Testing options are described in
 [docs/TECHNICAL.md](docs/TECHNICAL.md#testing-and-debugging).
@@ -502,10 +504,11 @@ tools/
   package.py          assembles the dist folders
   run_tests.py        runtime unit tests
   sheet.py            screenshot contact sheets (testing)
+  button_styles.py    draws the button prompt images (dist-template/button-styles)
 runtime/              the native PlayStation hardware + BIOS reimplementation, frontend, enhancements, co-op
   vk/                 the Vulkan renderer (parallel-psx and the glue to it)
   tests/              unit tests (GTE, GPU, SPU, memory card file system)
-dist-template/        hmbtn.ini, README.txt, launcher.pyw, its pictures and licence text copied into each build
+dist-template/        hmbtn.ini, README.txt, launcher.pyw, its pictures, the button prompts' images and licence text copied into each build
 .github/workflows/    release.yml: builds and publishes the launcher
 docs/TECHNICAL.md     internals
 docs/GRAPHICS.md      the graphics enhancements (upscaling, PGXP, widescreen, texture packs...) and findings

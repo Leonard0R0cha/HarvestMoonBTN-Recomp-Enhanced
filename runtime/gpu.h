@@ -150,6 +150,17 @@ typedef struct {
 } HdPiece;
 int      gpu_hd_pieces(HdPiece *out, int max);   /* for the picture shown now; returns how many */
 int      texpack_load(const char *dir);
+/* Button prompts (texpack.c): g_btnstyle 0 none, 1 new PS, 2 Xbox, 3 PC keys (hmbtn.ini buttonprompts).
+ * texpack_buttons reads the style's images from dir (button-styles), for xbox and pc the ones named
+ * by bind (the first binding of cross, circle, square, triangle, l1, r1, l2, r2), and returns how many.
+ * texpack_glyph: which glyph a 4-bit w x h texture whose indices are idx is, -1 none: 0-7 a PS button's
+ * (texpack_button: its image, or NULL), 8-11 the letters L R 1 2 (texpack_pair: pair 0-3 = l1 r1 l2 r2,
+ * half 0 the letter's, 1 the digit's). */
+extern int g_btnstyle;
+int      texpack_buttons(const char *dir, int style, const char *const bind[8]);
+int      texpack_glyph(int w, int h, const uint16_t *idx);
+const TexImage *texpack_button(int g);
+const TexImage *texpack_pair(int pair, int half);
 void     texpack_dump_to(const char *dir);
 uint64_t texpack_key(int w, int h, const uint16_t *px);
 const TexImage *texpack_find(uint64_t key);
