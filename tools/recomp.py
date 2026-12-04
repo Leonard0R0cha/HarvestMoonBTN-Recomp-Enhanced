@@ -756,6 +756,10 @@ MODULE_SITE_HOOKS['GF_FARM'][0x8010BC18] = 'horse_talked(c);'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})
+# No stray dog (nowilddog, runtime/fixes.c): the night's mark (v1 = 0x00800000 in the delay slot
+# of the branch after the rand(10) of 800CFA48) and the dog itself (object 347, 800CE744)
+MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
 MODULE_TEXT_HOOKS = {'saveload': (0x8001AC10, 'R[6] = memcard_text(R[6]);')}
 
