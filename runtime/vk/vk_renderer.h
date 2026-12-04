@@ -21,9 +21,10 @@ typedef struct { float cx, cy, dx, dy, sx, sy; int32_t x, y, clip0, clip1; float
 /* a: TexImage a, pc (each pixel's alpha, pc its colour; NULL: px, cut out). smooth: drawn blended,
  * premultiplied (the image's soft edges, or gpu.h g_smooth_sprites: its filtered edges).
  * d3: a 3D polygon's (gpu.c texpack_poly3d): made once for all the texels of the page it covers (box:
- * u0, v0, u1, v1, inclusive) at its own scale (su rounded up), not for the primitive's at the upscale */
+ * u0, v0, u1, v1, inclusive) at its own scale (su rounded up), not for the primitive's at the upscale.
+ * c8: TexImage c8 (true colour: each pixel's own 8-bit colour, 0xBBGGRR), NULL: px's 5 bits */
 typedef struct { uint64_t key; const uint16_t *px; int w, h; float u0, v0, su, sv; const uint8_t *a; const uint16_t *pc; int smooth;
-                 int d3; int box[4]; } VkRep;
+                 int d3; int box[4]; const uint32_t *c8; } VkRep;
 
 int  vkr_init(int scale, int ssaa);         /* 0: no Vulkan; scale 0: only the windows (vkr_window);
                                              * ssaa: drawn at twice the scale and shrunk (smooth 3D edges) */
@@ -58,7 +59,7 @@ void vkr_present(int win, int slot, const uint32_t *px, int w, int h, double asp
 /* HD images (gpu.h HdPiece): pieces of an image (px: as texels, 0 transparent; key: which) shown
  * over the next vkr_present of window win's picture (x0..y1: in its pixels), at the window's
  * resolution; only over a picture of the GPU's (slot) */
-typedef struct { uint64_t key; const uint16_t *px; int w, h; float x0, y0, x1, y1, u0, v0, u1, v1; } VkHdPiece;
+typedef struct { uint64_t key; const uint16_t *px; int w, h; float x0, y0, x1, y1, u0, v0, u1, v1; const uint32_t *c8; } VkHdPiece;
 void vkr_overlay(int win, const VkHdPiece *p, int n);
 /* the windows' pictures through a CRT filter: 0 off, 1 scanlines (crt-hyllian), 2 CRT (crt-lottes);
  * params: its n parameters (crt_params.h); smooth: the shader sees the upscaled picture averaged to

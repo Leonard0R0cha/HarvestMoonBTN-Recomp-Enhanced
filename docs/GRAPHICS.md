@@ -15,6 +15,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `depthtest = 0` | turns off the depth test (as DuckStation's PGXP depth buffer; on with pgxp): the game's order everywhere | pgxp |
 | `precisecull = 0` | turns off precise culling: thin faces (table legs, lamp bases) culled on whole pixels as on the console (on with pgxp) | pgxp |
 | `perspective = 1` | perspective-correct textures (no warping on large polygons) | pgxp |
+| `truecolor = 0` | shading in the console's 15-bit colour, in steps (on: 8 bits a channel, smooth; see "True colour" below) | upscale 2+ |
 | `widescreen = 16:9` | wider 3D view (also `16:10`, `21:9`) | upscale 2+ for 2D objects |
 | `scaling = sharp-bilinear` | sharp pixels that stay even at any window size | |
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
@@ -682,6 +683,39 @@ at 4 (with 4 drawing threads); `smoothsprites = 0` (nearest) cuts that to about 
 - A polygon reading across two images (or over a hole) is drawn as the game draws it.
 - The palette is part of the key: the same material in other colours is another image.
 - The affine (non-perspective) drawing ignores the texture window (3D polygons don't use one).
+
+## True colour (`truecolor`)
+
+The game lights its 3D models per vertex (Gouraud shading) and the GPU multiplies each texel by the
+interpolated colour. The console keeps 5 bits a channel of the result, so a gradient across a face
+comes out as diagonal bands, one per 5-bit step, broken up by the 4×4 dither when the game turns
+dithering on. The original textures are noisy enough to hide it; a texture pack with flat colours
+(a fridge redrawn in one grey) shows it plainly. `truecolor = 1` (the default) keeps 8 bits a
+channel in the upscaled picture, as DuckStation's True Color does, and doesn't dither it. The native
+VRAM the game reads is drawn as before (RAM and VRAM stay bit-identical), and with `truecolor = 0`
+the pictures are exactly as before.
+
+- **CPU**: the upscaled copy stays 15-bit; beside it, `Target.lo` holds per pixel the 3 bits below
+  each channel's 5 and a 7-bit check worked out from the 15-bit colour (`tc_store`). Gouraud and
+  modulated (textured) opaque pixels of polygons write it; everything else (sprites, fills, copies,
+  blending, the seam pass) leaves it alone, and the check no longer matches, so those pixels show as
+  before (1 in 128 still match: off by less than one 5-bit step). `convert_row` shows a pixel whose
+  check matches from its 8 bits. The drawing threads and the in-between pictures (`interp`) carry it
+  too. Cost: 4 MB (upscale 2) or 16 MB (3–4) more memory, twice with `interp`; about 0.9 ms a frame
+  at upscale 4 on one drawing thread (the house).
+- **Vulkan**: parallel-psx already draws into an RGBA8 upscaled framebuffer without dithering; the
+  steps came from `scanout_vram_to_texture` copying the picture into a 15-bit image. With true colour
+  it copies it into an RGBA8 image (`Renderer::truecolor`; not the seam pass's tag pictures, whose
+  colours are tags). No measurable cost.
+- Texture pack images (2D, 3D, the HD overlay) keep their own 8 bits a channel too: with true colour
+  the loader keeps each pixel's colour (`TexImage c8`, and `m8` for its mips) beside the 15-bit `px`,
+  the CPU's samplers give it with the texel (`rep_at` .. `rep3_sample`, `modulate_c8`, smooth edges
+  mixed in 8 bits in `plot_alpha`), and Vulkan's override images and the HD overlay are made from it.
+  Which pixels show still comes from `px` / `a`. A pack colour shows as its PNG value (before: its 5
+  bits widened, up to half a step off).
+- Not covered: semi-transparent pixels (blended in 15 bits).
+- Gradients come out about half a 5-bit step brighter on average than the console's, which drops
+  the bits below the 5; neutral lighting (808080h) is exactly as before.
 
 ## Smooth edges (`ssaa`)
 

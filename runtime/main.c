@@ -244,6 +244,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "portraits")) g_cfg.portraits = atoi(val);
     else if (!strcmp(key, "hdimages")) g_cfg.hdimages = atoi(val);
     else if (!strcmp(key, "smoothsprites")) g_cfg.smoothsprites = atoi(val);
+    else if (!strcmp(key, "truecolor")) g_cfg.truecolor = atoi(val);
     else if (!strcmp(key, "widescreen")) set_widescreen(val);
     else if (!strcmp(key, "fullscreen")) g_cfg.fullscreen = atoi(val);
     else if (!strcmp(key, "fastcd")) g_cfg.fast_cd = atoi(val);
@@ -431,6 +432,7 @@ static void usage(void) {
            "  --perspective         perspective-correct textures (needs --pgxp)\n"
            "  --no-sprite-depth     2D objects keep one size (they scale with depth by default, with --pgxp)\n"
            "  --crackfix            close the cracks between models (about 1 ms a frame slower)\n"
+           "  --no-truecolor        shading in the console's 15-bit colour (in steps), not smooth\n"
            "  --widescreen W:H      wider 3D view, e.g. 16:9 (2D objects keep their shape with --upscale 2+)\n"
            "  --interp              in-between pictures: camera and 3D scenery at 60 fps (needs --pgxp)\n"
            "  --texturepack         draw 2D sprites with the images in textures/ (needs --upscale 2+)\n"
@@ -535,6 +537,7 @@ int main(int argc, char **argv) {
     g_cfg.quickui = 1;
     g_cfg.hdimages = 1;
     g_cfg.smoothsprites = 1;
+    g_cfg.truecolor = 1;
     g_cfg.fastload = 1;
     g_cfg.skipscenes = 1;
     g_cfg.textspeed = 3;
@@ -588,6 +591,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--no-hdimages")) g_cfg.hdimages = 0;
         else if (!strcmp(a, "--smoothsprites")) g_cfg.smoothsprites = 1;
         else if (!strcmp(a, "--no-smoothsprites")) g_cfg.smoothsprites = 0;
+        else if (!strcmp(a, "--truecolor")) g_cfg.truecolor = 1;
+        else if (!strcmp(a, "--no-truecolor")) g_cfg.truecolor = 0;
         else if (!strcmp(a, "--dumptextures")) g_cfg.dumptextures = 1;
         else if (!strcmp(a, "--texturepack3d")) g_cfg.texturepack3d = 1;
         else if (!strcmp(a, "--no-texturepack3d")) g_cfg.texturepack3d = 0;
@@ -752,6 +757,7 @@ int main(int argc, char **argv) {
     gte_reset();
     gte_set_precise_cull(g_cfg.precisecull);
     gpu_init();
+    g_truecolor = g_cfg.truecolor;  /* before the renderers and the upscaled copy */
     int vk = 0;
 #ifdef HMBTN_VULKAN
     /* experiment: parallel-psx draws the picture at the upscale (runtime/vk); the GPU (gpu.c) keeps

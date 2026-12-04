@@ -65,6 +65,7 @@ extern int      g_pgxp;           /* precise vertices (needs upscaling) */
 extern int      g_pgxp_persp;     /* perspective-correct textures (needs g_pgxp) */
 extern int      g_pgxp_cracks;    /* close the cracks between models (needs g_pgxp; set before gpu_set_upscale) */
 extern double   g_depth_margin;   /* depth test (3D after a 2D object): its margin, 0 = off; before gpu_set_upscale */
+extern int      g_truecolor;      /* upscaled picture's shading in 8 bits a channel, not 5; before gpu_set_upscale */
 extern uint32_t g_gp0_addr;       /* RAM address of the GP0 word being written, ~0 = none */
 void     gpu_pgxp_store(uint32_t addr, uint32_t value, int ok, float x, float y, float w);
 
@@ -119,10 +120,13 @@ extern int g_hud_call;            /* the HUD icon routine is calling the sprite 
  * (black 0421h, as px); NULL for the others. The upscaled copy blends those pixels over what is there. */
 /* mc, ma, mw, mh: its smaller copies (mip levels 1 .. nmip, each half the one before, colours weighted
  * by alpha), for g_smooth_sprites where it is drawn smaller than it is; [0] unused */
+/* c8, m8: with g_truecolor, each pixel's own colour, 0xBBGGRR (the image's 8 bits, not px's 5), and
+ * its mip levels' (as mc); NULL without. Which pixels show still comes from px, pc and a. */
 #define TEX_MIPS 12
 typedef struct {
     uint64_t key; int w, h; uint16_t *px; uint16_t *thin; uint8_t *a; uint16_t *pc;
     int nmip; int mw[TEX_MIPS], mh[TEX_MIPS]; uint16_t *mc[TEX_MIPS]; uint8_t *ma[TEX_MIPS];
+    uint32_t *c8; uint32_t *m8[TEX_MIPS];
     int64_t stamp;          /* its file's time and size (texpack_reload) */
 } TexImage;
 extern int g_texpack, g_texdump;
