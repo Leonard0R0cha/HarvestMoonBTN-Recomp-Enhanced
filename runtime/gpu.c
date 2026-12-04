@@ -2377,6 +2377,7 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
     static uint16_t box[256 * 256];
     int32_t x, y;
     uint64_t key;
+    const TexImage *img;
     BoxKey *e = NULL;
     uint32_t ncl = S.tex_mode == 0 ? 16u : S.tex_mode == 1 ? 256u : 0u;
     if (S.tw_and_u != 0xFFu || S.tw_or_u || S.tw_and_v != 0xFFu || S.tw_or_v || w < 1 || h < 1 || w > 256 || h > 256)
@@ -2399,11 +2400,22 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
     if (g_texdump)
         texpack_dump(key, w, h, box);
 #endif
+    img = g_texpack ? texpack_find(key) : NULL;
+    /* button prompts: a glyph of the font (4-bit 8x12 or 12x12), by its indices; a pack's own image first */
+    if (!img && g_btnstyle && S.tex_mode == 0 && (w == 8 || w == 12) && h == 12) {
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                uint32_t tu = (uint32_t)(u0 + x);
+                box[y * w + x] = (uint16_t)((tex_vram[((S.tp_y + (uint32_t)(v0 + y)) & 511u) << 10 | ((S.tp_x + (tu >> 2)) & 1023u)] >>
+                                             ((tu & 3u) << 2)) & 0xFu);
+            }
+        img = texpack_button(w, h, box);
+    }
     if (!e)
-        return g_texpack ? texpack_find(key) : NULL;
+        return img;
     e->gen = vg_gen;
     e->pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE);
-    e->img = g_texpack ? texpack_find(key) : NULL;
+    e->img = img;
     e->u = u0;
     e->v = v0;
     e->w = w;
@@ -3566,7 +3578,7 @@ static void cmd_rect(const uint32_t *p)
     }
     /* texture packs: any textured rectangle (field objects, HUD, text, menus), by its texels; not
      * flipped ones (the hardware reads those from another box) */
-    if ((TH.buf || VK_TAGS) && tex && (g_texpack || g_texdump) && !S.flip_x && !S.flip_y &&
+    if ((TH.buf || VK_TAGS) && tex && (g_texpack || g_texdump || g_btnstyle) && !S.flip_x && !S.flip_y &&
         (rep = texpack_box((int32_t)u, (int32_t)v, w, h)) != NULL) {
         /* an HD image (the HUD's or an untagged rectangle's, unmodulated, with more pixels than
          * the copy shows): drawn thinner here, shown whole over the picture (HdRect) */

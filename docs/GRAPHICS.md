@@ -20,6 +20,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `scaling = sharp-bilinear` | sharp pixels that stay even at any window size | |
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
 | `portraits = 1` | Dialogue portraits drawn with redrawn images from `textures/portraits/`, on and off apart from `texturepack` | upscale 2+ |
+| `buttonprompts = ps` | The PlayStation buttons in texts and menus drawn as new PS symbols, `xbox` buttons or `pc` key caps (see "Button prompts" below) | upscale 2+ |
 | `hdimages = 0` | Pack images at the picture's resolution, not the window's (see "HD images" below) | |
 | `smoothsprites = 0` | Pack images drawn with their pixels as they are (nearest), not filtered (see "Smooth edges" below) | |
 | `dumptextures = 1` | 2D sprites' textures written to `textures/dump/`, to draw a pack from | upscale 2+ |
@@ -683,6 +684,45 @@ at 4 (with 4 drawing threads); `smoothsprites = 0` (nearest) cuts that to about 
 - A polygon reading across two images (or over a hole) is drawn as the game draws it.
 - The palette is part of the key: the same material in other colours is another image.
 - The affine (non-perspective) drawing ignores the texture window (3D polygons don't use one).
+
+### Button prompts
+
+`buttonprompts = classic | ps | xbox | pc` (`--buttonprompts`; launcher: Video → Button prompts) draws
+the PlayStation buttons the game shows in its texts ("× Button: Select Item", "press the □ button")
+with other pictures, in the upscaled picture only.
+
+**Finding: the buttons are letters of the font.** ○ × △ □ are four glyphs of the 8×12 font at VRAM
+896,0 (4-bit; codes 6Dh ○, 6Eh ×, 6Fh △, 70h □; × selects, ○ cancels, △ explains, □ uses the tool),
+drawn like any letter: one 8×12 textured rectangle each, in whichever of the font's inks the text has
+(all seen so far: the menus' dark ink, palette row 252). The Japanese font has them too, as 12×12
+cells 211 ○, 212 ×, 213 △, 214 □ (its two inks seen). There is no text code or picture for the other
+buttons: L / R, Start and Select are written as words ("Start button", "R/L by 1s"), and the
+"D Button" is a letter D. Those stay as they are (changing the text would change what the game draws,
+and with it the co-op's check that both games are the same).
+
+**How.** The texture-pack path (`texpack_box`, both renderers): a 4-bit 8×12 or 12×12 rectangle that no
+pack image replaces is hashed by its texel *indices* (`texpack_key` of them, not of their colours), so
+one hash per glyph covers every ink; `texpack_button` compares it with the eight known ones
+(texpack.c `glyphs`). A match is drawn with the style's image like a pack image (smooth, mips, HD
+images at the window's resolution). A pack's own image for the glyph wins. The game's state doesn't
+change.
+
+**The images** are in `button-styles/` beside the game, drawn by `tools/button_styles.py` (Pillow;
+plain shapes, letters and colours): `ps/<cross|circle|square|triangle>.png`, `xbox/<SDL button>.png`
+(a b x y back start leftshoulder ... lefttrigger righttrigger) and `pc/<SDL key>.png` (key caps: letters,
+digits, F keys, arrows, Return, Space, Backspace, Tab, Shift, the keypad...). `xbox` and `pc` show the
+first `pad_*` / `key_*` binding of each button (`pad_cross = a` → A, `key_cross = X,Space` → X), so
+they follow the player's bindings (read when the game starts). A file's name is the binding's: lower
+case, a space as `-`, other characters but a-z 0-9 as `_` and their hex code (`Right Shift` →
+`right-shift.png`). Each is an 80×80 square; the game puts it over the glyph's box (8 texels wide from
+1.5 down in a 8×12 cell, 10 from 1,1 in a 12×12 one: `button_cell`). A binding without an image
+(`unknown key`, a missing file) leaves that glyph as it is, with a warning in the log.
+
+**Limits.** Upscale 2 or more (like texture packs). The four face buttons only (see above). Checked
+in the USA game (menus' legends, both renderers, upscale 2 to 8) and against the Japanese game's
+drawn glyphs (its dumps). The translations' fonts (pt, id, de, es) were not checked: one whose
+button glyphs differ from the USA ones (the Spanish font has its own ink order) keeps them as they
+are until their hashes are added to `glyphs`.
 
 ## True colour (`truecolor`)
 

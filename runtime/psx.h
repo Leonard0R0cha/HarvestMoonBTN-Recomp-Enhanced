@@ -271,6 +271,7 @@ typedef struct {
     int  dumptextures;          /* write 2D sprites' textures to textures/dump/ (needs upscale >= 2) */
     int  texturepack3d;         /* replacement images for 3D polygons from textures/3d/ (needs upscale >= 2, pgxp) */
     int  dumptextures3d;        /* write 3D polygons' textures to textures/dump/3d/ (needs upscale >= 2, pgxp) */
+    int  buttonprompts;         /* the font's PS button glyphs drawn as: 0 they are, 1 new PS, 2 Xbox, 3 PC keys (upscale >= 2) */
     int  hdimages;              /* pack images with more pixels than the picture (portraits) shown at the window's resolution */
     int  smoothsprites;         /* texture pack images filtered (bilinear) where they are scaled: smooth edges */
     int  truecolor;             /* upscaled picture's shading in 8 bits a channel, not the console's 5 (needs upscale >= 2) */

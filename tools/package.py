@@ -122,6 +122,11 @@ def package(name, files, pak=None, disc_path=None, make_zip=False, dist=None, in
             else:
                 shutil.copy2(src, dst)
 
+    # the button prompts' images (buttonprompts = ps, xbox or pc; tools/button_styles.py draws them)
+    styles = os.path.join(TPL, 'button-styles')
+    if os.path.isdir(styles):
+        shutil.copytree(styles, os.path.join(out, 'button-styles'), dirs_exist_ok=True)
+
     if make_zip:
         zpath = out + '.zip'
         with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:

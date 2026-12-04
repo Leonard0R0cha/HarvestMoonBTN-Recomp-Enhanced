@@ -101,6 +101,17 @@ bool platform_set_binding(const char *key, const char *val) {
     return false;
 }
 
+/* The first key (pad 0) or controller button (pad 1) bound to PS button i (ps_buttons' order: 4 cross ..
+ * 7 triangle) as written in hmbtn.ini, for the button prompts (texpack_buttons); "" if none. */
+void platform_first_binding(int pad, int i, char *out, size_t n) {
+    const char *s = pad ? bind_pad[i] : bind_keys[i];
+    size_t k = 0;
+    while (*s == ' ') s++;
+    while (s[k] && s[k] != ',' && k + 1 < n) { out[k] = s[k]; k++; }
+    while (k && out[k - 1] == ' ') k--;
+    out[k] = 0;
+}
+
 static void resolve_bindings(void) {
     for (int i = 0; i < 15; i++) {
         for (int k = 0; k < MAX_BIND; k++) { key_codes[i][k] = SDL_SCANCODE_UNKNOWN; pad_codes[i][k] = -1; }

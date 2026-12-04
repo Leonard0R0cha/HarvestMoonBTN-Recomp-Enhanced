@@ -359,6 +359,119 @@ int texpack_load3d(const char *dir)
     return nimgs3;
 }
 
+/* Button prompts (hmbtn.ini buttonprompts): the font's PS button glyphs drawn with an image of
+ * button-styles/<style>/ instead, in the upscaled picture. A glyph is found by the hash of its 4-bit
+ * indices (texpack_key of them), so in any of the font's inks: the USA font's 8x12 cells (codes 6Eh x,
+ * 6Dh o, 70h square, 6Fh triangle; the translations' fonts keep them) and the Japanese one's 12x12 (212,
+ * 211, 214, 213). button: ps_buttons' order (4 cross .. 7 triangle); bx, by, bw: the glyph's box in
+ * texels, which the style's square image covers. */
+int g_btnstyle;
+static const struct { uint64_t key; int w, h, button; float bx, by, bw; } glyphs[] = {
+    { 0x6974f5d028d4c50full, 8, 12, 4, 0, 1.5f, 8 },  { 0xa6842f70c1dda909ull, 8, 12, 5, 0, 1.5f, 8 },
+    { 0x3263f8454352fffdull, 8, 12, 6, 0, 1.5f, 8 },  { 0x7d0cc52dcd690dbfull, 8, 12, 7, 0, 1.5f, 8 },
+    { 0x03057acae98aac50ull, 12, 12, 4, 1, 1, 10 },   { 0x6f8f2e34abb12fdeull, 12, 12, 5, 1, 1, 10 },
+    { 0xfb9e848f5dfdd563ull, 12, 12, 6, 1, 1, 10 },   { 0x8a692ce52ec4c87full, 12, 12, 7, 1, 1, 10 },
+};
+#define NGLYPHS (int)(sizeof glyphs / sizeof *glyphs)
+static TexImage btn_img[NGLYPHS];
+
+/* A binding's file name: lower case, a space as '-', any other character but a-z 0-9 as '_' and its
+ * hex code (tools/button_styles.py file_name) */
+static void button_file(const char *name, char *out, size_t n)
+{
+    size_t k = 0;
+    for (; *name && k + 4 < n; name++) {
+        unsigned char c = (unsigned char)*name;
+        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')) out[k++] = (char)c;
+        else if (c >= 'A' && c <= 'Z') out[k++] = (char)(c - 'A' + 'a');
+        else if (c == ' ') out[k++] = '-';
+        else k += (size_t)snprintf(out + k, n - k, "_%02x", c);
+    }
+    out[k] = 0;
+}
+
+/* the square image in im put over the box (bx, by, bw texels) of a cw x ch texel cell: im becomes the
+ * cell's image (s pixels a texel, s = its width / bw), transparent around the box */
+static int button_cell(TexImage *im, int cw, int ch, float bx, float by, float bw)
+{
+    int s = (int)((float)im->w / bw + 0.5f), W = cw * s, H = ch * s, ox = (int)(bx * (float)s), oy = (int)(by * (float)s), x, y;
+    uint16_t *px = calloc((size_t)W * H, sizeof *px), *pc = im->pc ? calloc((size_t)W * H, sizeof *pc) : NULL;
+    uint8_t *a = im->a ? calloc((size_t)W * H, 1) : NULL;
+    uint32_t *c8 = im->c8 ? calloc((size_t)W * H, sizeof *c8) : NULL;
+    if (s < 1 || !px || (im->pc && !pc) || (im->a && !a) || (im->c8 && !c8)) {
+        free(px);
+        free(pc);
+        free(a);
+        free(c8);
+        return 0;
+    }
+    for (y = 0; y < im->h; y++)
+        for (x = 0; x < im->w; x++) {
+            int tx = ox + x, ty = oy + y, i = y * im->w + x, o = ty * W + tx;
+            if (tx < 0 || ty < 0 || tx >= W || ty >= H)
+                continue;
+            px[o] = im->px[i];
+            if (pc) pc[o] = im->pc[i];
+            if (a) a[o] = im->a[i];
+            if (c8) c8[o] = im->c8[i];
+        }
+    free(im->px);
+    free(im->pc);
+    free(im->a);
+    free(im->c8);
+    im->px = px;
+    im->pc = pc;
+    im->a = a;
+    im->c8 = c8;
+    im->w = W;
+    im->h = H;
+    return 1;
+}
+
+int texpack_buttons(const char *dir, int style, const char *const bind[4])
+{
+    static const char *const ps[] = { "cross", "circle", "square", "triangle" };
+    int i, n = 0;
+    g_btnstyle = 0;
+    for (i = 0; i < NGLYPHS && style >= 1 && style <= 3; i++) {
+        TexImage *im = &btn_img[i];
+        char file[400], path[1200];
+        if (style == 1)
+            snprintf(file, sizeof file, "ps/%s", ps[glyphs[i].button - 4]);
+        else {
+            button_file(bind[glyphs[i].button - 4], path, sizeof path);
+            snprintf(file, sizeof file, "%s/%s", style == 2 ? "xbox" : "pc", path);
+        }
+        snprintf(path, sizeof path, "%s/%s.png", dir, file);
+        memset(im, 0, sizeof *im);
+        if (!(im->px = png_load(path, &im->w, &im->h, &im->a, &im->pc, &im->c8)) ||
+            !button_cell(im, glyphs[i].w, glyphs[i].h, glyphs[i].bx, glyphs[i].by, glyphs[i].bw)) {
+            LOGW("button prompts: no %s (that glyph stays as it is)", path);
+            free(im->px);
+            free(im->pc);
+            free(im->a);
+            free(im->c8);
+            memset(im, 0, sizeof *im);
+            continue;
+        }
+        im->key = glyphs[i].key ^ (0x42544E0000000000ull + (uint64_t)style);   /* Vulkan keeps images by key */
+        make_mips(im);
+        n++;
+    }
+    g_btnstyle = n ? style : 0;
+    return n;
+}
+
+const TexImage *texpack_button(int w, int h, const uint16_t *idx)
+{
+    uint64_t k = texpack_key(w, h, idx);
+    int i;
+    for (i = 0; i < NGLYPHS; i++)
+        if (glyphs[i].key == k && glyphs[i].w == w && glyphs[i].h == h)
+            return btn_img[i].px ? &btn_img[i] : NULL;
+    return NULL;
+}
+
 int g_hd_images;
 int g_smooth_sprites = 1;
 

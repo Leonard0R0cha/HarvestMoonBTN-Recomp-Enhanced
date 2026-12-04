@@ -85,6 +85,7 @@ OPTIONS = [
     ('video', 'video', 'vsync', 'bool:1'),
     ('video', 'video', 'texturepack', 'bool'),
     ('video', 'video', 'portraits', 'bool'),
+    ('video', 'video', 'buttonprompts', 'choice:classic|ps|xbox|pc'),
     ('video', 'video', 'smoothsprites', 'bool:1'),
     ('video', 'video', 'dumptextures', 'bool'),
     ('video', 'video', 'texturepack3d', 'bool'),
@@ -157,7 +158,7 @@ OPTION_GROUPS = {
     'video': [('g_render', False, ['renderer', 'upscale', 'drawthreads', 'widescreen']),
               ('g_quality', False, ['pgxp', 'perspective', 'truecolor', 'ssaa', 'interp', 'vsync']),
               ('g_window', False, ['fullscreen', 'scale', 'scaling', 'crt', 'aspect43']),
-              ('g_textures', False, ['texturepack', 'portraits', 'smoothsprites', 'dumptextures',
+              ('g_textures', False, ['texturepack', 'portraits', 'buttonprompts', 'smoothsprites', 'dumptextures',
                                              'texturepack3d', 'dumptextures3d'])],
     'game': [('g_files', True, ['disc', 'savedir']),
              ('g_speed', False, ['quickui', 'fastload', 'fastcd', 'overclock']),
@@ -301,6 +302,7 @@ REQUIRES = {
     'ssaa': (lambda v: v('renderer') == 'vulkan' and v('upscale') in ('2', '3', '4'), 'need_vk_up4'),
     'texturepack': (_up2, 'need_up2'),
     'portraits': (_up2, 'need_up2'),
+    'buttonprompts': (_up2, 'need_up2'),
     'smoothsprites': (_up2, 'need_up2'),
     'dumptextures': (_up2, 'need_up2'),
     'texturepack3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
@@ -331,6 +333,10 @@ TEXT = {
                         'the textures folder (the 3D world: 3D texture pack). See docs/GRAPHICS.md.'),
         'portraits': ('Redrawn portraits', "Characters' faces in conversations drawn anew in high resolution "
                       '(the images in textures/portraits). Off: the original portraits.'),
+        'buttonprompts': ('Button prompts', 'The buttons shown in texts and menus (the ○ × △ □ of "× Button: '
+                          'Select"): classic = the game\'s own; ps = new PlayStation symbols; xbox = A B X Y; '
+                          'pc = key caps of the keys bound on the Keyboard page. Xbox and pc follow your '
+                          'bindings. Buttons written as words (Start, Select, L, R) stay as they are.'),
         'truecolor': ('True colour', 'Lighting on 3D models shaded smoothly (8 bits a colour, not the '
                       "console's 5): no steps or dither dots. Off: as the console."),
         'smoothsprites': ('Smooth pack images', 'Texture pack images drawn smooth where they are scaled, edges '
@@ -447,6 +453,10 @@ TEXT = {
                         'imagens da pasta textures (o mundo 3D: pacote de texturas 3D). Veja docs/GRAPHICS.md.'),
         'portraits': ('Retratos redesenhados', 'Rostos dos personagens nas conversas redesenhados em alta '
                       'resolução (as imagens de textures/portraits). Desligado: os retratos originais.'),
+        'buttonprompts': ('Botões nos textos', 'Os botões mostrados nos textos e menus (os ○ × △ □ de "× Button: '
+                          'Select"): classic = os do jogo; ps = símbolos de PlayStation novos; xbox = A B X Y; '
+                          'pc = teclas com as teclas definidas na página Teclado. Xbox e pc seguem os seus '
+                          'botões definidos. Botões escritos em palavras (Start, Select, L, R) ficam como estão.'),
         'truecolor': ('Cor verdadeira', 'A iluminação dos modelos 3D sombreada suave (8 bits por cor, não os 5 '
                       'do console): sem degraus nem pontos de pontilhado. Desligado: como no console.'),
         'smoothsprites': ('Suavizar imagens do pacote', 'As imagens do pacote de texturas desenhadas suaves quando '
@@ -564,6 +574,11 @@ TEXT = {
                         'imágenes de la carpeta textures (el mundo 3D: paquete de texturas 3D). Ver docs/GRAPHICS.md.'),
         'portraits': ('Retratos redibujados', 'Las caras de los personajes en las conversaciones redibujadas en '
                       'alta resolución (las imágenes de textures/portraits). Desactivado: los retratos originales.'),
+        'buttonprompts': ('Botones en los textos', 'Los botones que se muestran en los textos y menús (los ○ × △ □ '
+                          'de "× Button: Select"): classic = los del juego; ps = símbolos de PlayStation nuevos; '
+                          'xbox = A B X Y; pc = teclas con las teclas asignadas en la página Teclado. Xbox y pc '
+                          'siguen tus asignaciones. Los botones escritos en palabras (Start, Select, L, R) '
+                          'quedan como están.'),
         'truecolor': ('Color verdadero', 'La iluminación de los modelos 3D sombreada suave (8 bits por color, no '
                       'los 5 de la consola): sin escalones ni puntos de tramado. Desactivado: como en la consola.'),
         'smoothsprites': ('Suavizar imágenes del paquete', 'Las imágenes del paquete de texturas dibujadas suaves '
