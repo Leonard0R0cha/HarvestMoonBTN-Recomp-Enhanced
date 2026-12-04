@@ -131,7 +131,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'randomnames', 'bool'),
     ('mods', 'behaviour', 'friendpage', 'bool'),
     ('mods', 'behaviour', 'birthdays', 'bool'),
-] + [('keyboard', 'keyboard', 'key_' + b, 'key') for b in BUTTONS + ['fastforward']] \
+] + [('keyboard', 'keyboard', 'key_' + b, 'key') for b in BUTTONS + ['fastforward', 'screenshot']] \
   + [('controller', 'controller', 'pad_' + b, 'pad') for b in BUTTONS + ['fastforward']] \
   + [('controller', 'controller', 'stick_as_dpad', 'bool'), ('controller', 'controller', 'rumble', 'bool:1')] \
   + [('coop', 'netplay', 'coop_address', 'text'), ('coop', 'netplay', 'coop_port', 'text'),
@@ -169,7 +169,8 @@ OPTION_GROUPS = {
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
              ('g_animals', False, ['bellherd', 'runthrough', 'spritehire', 'spritespeed']),
              ('g_daily', False, ['earlycabinet', 'bulkfood', 'doorreach', 'randomnames'])],
-    'keyboard': [('g_' + g, True, ['key_' + b for b in keys]) for g, keys in _PAD_GROUPS],
+    'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
+                 for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
                   + [('g_pad', False, ['stick_as_dpad', 'rumble'])],
     'cheats': [('g_money', False, ['cheat_money', 'cheat_bag', 'cheat_items', 'cheat_tools']),
@@ -683,13 +684,16 @@ TEXT = {
 BUTTON_NAMES = {
     'en': {'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'cross': 'Cross (X)',
            'circle': 'Circle (O)', 'square': 'Square', 'triangle': 'Triangle', 'l1': 'L1', 'r1': 'R1',
-           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Fast-forward (hold)'},
+           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Fast-forward (hold)',
+           'screenshot': 'Screenshot (Steam keeps F12 for its own)'},
     'pt': {'up': 'Cima', 'down': 'Baixo', 'left': 'Esquerda', 'right': 'Direita', 'cross': 'Xis (X)',
            'circle': 'Círculo (O)', 'square': 'Quadrado', 'triangle': 'Triângulo', 'l1': 'L1', 'r1': 'R1',
-           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (segurar)'},
+           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (segurar)',
+           'screenshot': 'Captura de tela (o Steam fica com o F12)'},
     'es': {'up': 'Arriba', 'down': 'Abajo', 'left': 'Izquierda', 'right': 'Derecha', 'cross': 'Equis (X)',
            'circle': 'Círculo (O)', 'square': 'Cuadrado', 'triangle': 'Triángulo', 'l1': 'L1', 'r1': 'R1',
-           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (mantener)'},
+           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (mantener)',
+           'screenshot': 'Captura de pantalla (Steam se queda con F12)'},
 }
 UI = {
     'en': {

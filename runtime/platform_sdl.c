@@ -81,6 +81,9 @@ static char bind_pad[14][128] = {
 };
 /* fast-forward (held), not a PS button: key_fastforward / pad_fastforward, the last entry below */
 static char ff_keys[128] = "Tab", ff_pad[128] = "leftstick";
+/* the screenshot key(s), key_screenshot: F12 is also Steam's overlay screenshot key, which keeps it */
+static char shot_keys[128] = "F12";
+static SDL_Scancode shot_codes[MAX_BIND];
 static SDL_Scancode key_codes[15][MAX_BIND];
 static int pad_codes[15][MAX_BIND];     /* SDL_GameControllerButton, or 1000+axis for triggers */
 static int stick_as_dpad = 1;
@@ -92,6 +95,7 @@ bool platform_set_binding(const char *key, const char *val) {
     if (!strcmp(key, "rumble")) { rumble = atoi(val); return true; }
     if (!is_key && !is_pad) return false;
     if (!strcmp(key + 4, "fastforward")) { snprintf(is_key ? ff_keys : ff_pad, 128, "%s", val); return true; }
+    if (is_key && !strcmp(key + 4, "screenshot")) { snprintf(shot_keys, sizeof shot_keys, "%s", val); return true; }
     for (int i = 0; i < 14; i++) {
         if (!strcmp(key + 4, ps_buttons[i].name)) {
             snprintf(is_key ? bind_keys[i] : bind_pad[i], 128, "%s", val);
@@ -112,7 +116,25 @@ void platform_first_binding(int pad, int i, char *out, size_t n) {
     out[k] = 0;
 }
 
+static int shot_key(SDL_Scancode s) {
+    for (int k = 0; k < MAX_BIND; k++)
+        if (shot_codes[k] != SDL_SCANCODE_UNKNOWN && shot_codes[k] == s) return 1;
+    return 0;
+}
+
 static void resolve_bindings(void) {
+    {
+        char buf[128], *save = NULL;
+        int n = 0;
+        snprintf(buf, sizeof buf, "%s", shot_keys);
+        for (int k = 0; k < MAX_BIND; k++) shot_codes[k] = SDL_SCANCODE_UNKNOWN;
+        for (char *t = strtok_r(buf, ",", &save); t && n < MAX_BIND; t = strtok_r(NULL, ",", &save)) {
+            while (*t == ' ') t++;
+            SDL_Scancode sc = SDL_GetScancodeFromName(t);
+            if (sc == SDL_SCANCODE_UNKNOWN) LOGW("unknown key name '%s' for screenshot", t);
+            else shot_codes[n++] = sc;
+        }
+    }
     for (int i = 0; i < 15; i++) {
         for (int k = 0; k < MAX_BIND; k++) { key_codes[i][k] = SDL_SCANCODE_UNKNOWN; pad_codes[i][k] = -1; }
         char buf[128], *save = NULL;
@@ -1531,7 +1553,7 @@ static int overlay_takes(const SDL_Event *e) {
     switch (e->type) {
     case SDL_KEYDOWN: case SDL_KEYUP: {
         SDL_Scancode s = e->key.keysym.scancode;
-        return !(s == SDL_SCANCODE_F6 || s == SDL_SCANCODE_F11 || s == SDL_SCANCODE_F12 ||
+        return !(s == SDL_SCANCODE_F6 || s == SDL_SCANCODE_F11 || shot_key(s) ||
                  (s == SDL_SCANCODE_RETURN && (e->key.keysym.mod & KMOD_ALT)));
     }
     case SDL_TEXTINPUT: case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
@@ -1629,7 +1651,7 @@ void platform_frame(void) {
                     }
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                } else if (ev.key.keysym.scancode == SDL_SCANCODE_F12) {
+                } else if (shot_key(ev.key.keysym.scancode)) {
                     shot_request = 1;
                 } else if (ev.key.keysym.scancode >= SDL_SCANCODE_F1 && !netplay_active() &&   /* co-op: same card on both sides */
                            ev.key.keysym.scancode < SDL_SCANCODE_F1 + CARD_BANKS) {
