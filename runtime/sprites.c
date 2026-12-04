@@ -19,9 +19,12 @@
  * are the game's own texts with new words: a text is written over where it is loaded (80022A94).
  * The rest of the hiring stays the game's own.
  *
- * Talking to a sprite under contract on the farm, or in the barn or the coop (a day or more left: the last day it works too), says what it does and asks whether it should do another job: the answer changes its job,
- * the days stay. The same menu renews the contract of every sprite under one (left / right: 7 or 30
- * more days, the hire's price a sprite), so it need not run out and be made again at their house. The talk picks its text in 8010DC94 / 8010DC98 (bank in a0, number in a1); the text
+ * Talking to a sprite under contract on the farm, in the greenhouse, or in the barn or the coop (a
+ * day or more left: the last day it works too) shows how many are at each job and a menu: what to
+ * do (a job, renew 1 week or 30 days, dismiss) and how many of them. A job sends that many to it
+ * (the one talked to first; the days stay); a renewal gives that many 7 or 30 more days (the
+ * hire's price a sprite), so it need not run out and be made again at their house; a dismissal
+ * frees that many (again for the Chef's hire). The talk picks its text in 8010DC94 / 8010DC98 (bank in a0, number in a1); the text
  * system (80022B98) stores a menu's answer at gp+836 (80022CD8) and closes the window. */
 #include "psx.h"
 #include "psx_recomp.h"
@@ -69,8 +72,8 @@ enum { T_NONE, T_COUNT, T_DAYS, T_DONE, T_NO_MONEY, T_JOBS };
 
 static int phase, want_text, how_many, most, hire_days, cost, count_at, job_menu;
 /* the job menu (the window shows 4 lines and its cursor goes no further: the first line and 3
- * answers): the job line (left / right: which job) and the renew line (1 week / 30 days) */
-static int renew_at, renew_month, renew_count, job_at, job_pick;
+ * answers): what to do (left / right) and how many of them (left / right) */
+static int many_at, many, renew_count, job_at, job_pick;
 #define MENU_CURSOR 0x8005E4A4u     /* halfword: the menu's line under the cursor (0 the first) */
 static uint32_t job_sprite;
 static uint32_t pad_was;
@@ -456,6 +459,7 @@ static uint32_t put_words(uint32_t at, const char *s) {
         else if (ch == '.') at = put(at, 0x6C);
         else if (ch == '?') at = put(at, 0x62);
         else if (ch == '!') at = put(at, 0x63);
+        else if (ch == ':') at = put(at, 0x66);
         else if (ch == '<') at = put(at, ARROW_LEFT);
         else if (ch == '>') at = put(at, ARROW_RIGHT);
         else if (ch == '\'' && (s[1] == 'm' || s[1] == 'l' || s[1] == 's')) {
@@ -477,52 +481,93 @@ static uint32_t put_words(uint32_t at, const char *s) {
     return at;
 }
 
-/* the sprites under contract (a day or more left and a job): the ones a renewal is for */
+/* a sprite under contract (a day or more left and a job) */
+static int under_contract(uint32_t rec) {
+    return MEM_R16(rec + 180) >= 1 && (MEM_R16(rec + 184) & 7u);
+}
+
+/* the sprites under contract: the most the menu's "how many" goes up to */
 static int contracted(void) {
     int n = 0;
     for (int i = 0; i < SPRITE_COUNT; i++)
-        if (MEM_R16(sprite(i) + 180) >= 1 && (MEM_R16(sprite(i) + 184) & 7u)) n++;
+        if (under_contract(sprite(i))) n++;
     return n;
 }
 
-#define RENEW_FIELD 26             /* the renew line's glyphs (padded): rewritten in place by left / right */
+/* the others in the order a job, a renewal or a dismissal takes them after the one talked to:
+ * the other way round from the hire's (the Chef, hired last, first) */
+static uint32_t in_order(int k) { return sprite(k == 0 ? CHEF : SPRITE_COUNT - k); }
 
-static uint32_t put_renew(uint32_t at) {
-    uint32_t start = at;
-    int price = renew_count * (renew_month ? MONTH_PRICE : WEEK_PRICE);
-    if (GAME_PT) at = put_words(at, renew_month ? "Renovar < 30 dias > " : "Renovar < 1 semana > ");
-    else at = put_words(at, renew_month ? "Renew < 30 days > " : "Renew < 1 week > ");
-    at = put_number(at, price);
-    at = put_words(at, "G");
-    while (at - start < RENEW_FIELD) at = put(at, 0x0FFD);
-    return at;
+/* the job index (0 harvest, 1 water, 2 animals) of a sprite's bits */
+static int job_of(uint32_t rec) {
+    uint32_t job = MEM_R16(rec + 184);
+    return job & 1u ? 0 : job & 2u ? 1 : 2;
 }
 
-#define JOB_FIELD 24                /* the job line's glyphs (padded), as the renew line's */
+/* the job menu: the first line says how many are at each job; the first answer picks what to do
+ * (left / right: the three jobs, renew 1 week, renew 30 days, dismiss), the second how many of
+ * them (left / right: 1 .. all under contract, the one talked to first), the third leaves (with
+ * the days left) */
+#define PICK_RENEW 4               /* 4 renew 1 week, 5 renew 30 days */
+#define PICK_DISMISS 6
+#define PICKS 6
+#define PICK_FIELD 26              /* the answers' glyphs (padded): rewritten in place by left / right */
+#define MANY_FIELD 22
 
-/* the job the first line offers (left / right go through the three) */
+static int pick_price(void) { return many * (job_pick == 5 ? MONTH_PRICE : WEEK_PRICE); }
+
 static uint32_t put_job_pick(uint32_t at) {
     uint32_t start = at;
     static const char *const pt[3] = { "Colher", "Regar", "Animais" };
     static const char *const en[3] = { "Harvest", "Water", "Animals" };
-    at = put_words(at, GAME_PT ? "Trocar para < " : "Switch to < ");
-    at = put_words(at, (GAME_PT ? pt : en)[job_pick - 1]);
-    at = put_words(at, " >");
-    while (at - start < JOB_FIELD) at = put(at, 0x0FFD);
+    if (job_pick == PICK_DISMISS) {
+        at = put_words(at, GAME_PT ? "< Dispensar >" : "< Dismiss >");
+    } else if (job_pick >= PICK_RENEW) {
+        if (GAME_PT) at = put_words(at, job_pick == 5 ? "Renovar < 30 dias > " : "Renovar < 1 semana > ");
+        else at = put_words(at, job_pick == 5 ? "Renew < 30 days > " : "Renew < 1 week > ");
+        at = put_number(at, pick_price());
+        at = put_words(at, "G");
+    } else {
+        at = put_words(at, GAME_PT ? "Trocar para < " : "Switch to < ");
+        at = put_words(at, (GAME_PT ? pt : en)[job_pick - 1]);
+        at = put_words(at, " >");
+    }
+    while (at - start < PICK_FIELD) at = put(at, 0x0FFD);
     return at;
 }
 
-/* the job menu's first line: the job and the days left (today too: the last day it works) */
-static uint32_t put_job_line(uint32_t at, uint32_t rec) {
-    uint32_t job = MEM_R16(rec + 184);
+static uint32_t put_many(uint32_t at) {
+    uint32_t start = at;
+    at = put_words(at, GAME_PT ? "Quantos: < " : "How many: < ");
+    at = put_number(at, many);
+    at = put_words(at, GAME_PT ? " > de nós" : " > of us");
+    while (at - start < MANY_FIELD) at = put(at, 0x0FFD);
+    return at;
+}
+
+/* the job menu's first line: how many under contract are at each job */
+static uint32_t put_job_line(uint32_t at) {
+    int n[3] = { 0, 0, 0 };
+    for (int i = 0; i < SPRITE_COUNT; i++)
+        if (under_contract(sprite(i))) n[job_of(sprite(i))]++;
+    static const char *const pt[3] = { "Colher ", " Regar ", " Animais " };
+    static const char *const en[3] = { "Harvest ", " Water ", " Animals " };
+    for (int j = 0; j < 3; j++) {
+        at = put_words(at, (GAME_PT ? pt : en)[j]);
+        at = put_number(at, n[j]);
+    }
+    return at;
+}
+
+/* the last answer: leave, with the days left (today too: the last day it works) */
+static uint32_t put_leave(uint32_t at, uint32_t rec) {
     int days = MEM_R16(rec + 180);
     if (GAME_PT) {
-        at = put_words(at, job & 1u ? "Colhendo, " : job & 2u ? "Regando, " : "Nos animais, ");
-        at = put_words(at, days == 1 ? "falta " : "faltam ");
+        at = put_words(at, days == 1 ? " Sair. Falta " : " Sair. Faltam ");
         at = put_number(at, days);
         at = put_words(at, days == 1 ? " dia." : " dias.");
     } else {
-        at = put_words(at, job & 1u ? "Harvesting, " : job & 2u ? "Watering, " : "With animals, ");
+        at = put_words(at, " Leave. ");
         at = put_number(at, days);
         at = put_words(at, days == 1 ? " day left." : " days left.");
     }
@@ -532,7 +577,7 @@ static uint32_t put_job_line(uint32_t at, uint32_t rec) {
 /* a text was loaded (80022A94): written over when one of ours is wanted */
 void sprite_text_loaded(void) {
     if (g_view2_run) return;
-    if (want_text != T_JOBS) job_menu = renew_at = job_at = 0;  /* another text: the job menu was left */
+    if (want_text != T_JOBS) job_menu = many_at = job_at = 0;  /* another text: the job menu was left */
     if (!want_text) return;
     int which = want_text;
     want_text = T_NONE;
@@ -563,14 +608,15 @@ void sprite_text_loaded(void) {
         break;
     case T_JOBS:
         load_arrows();
-        at = put_job_line(at, job_sprite);
+        at = put_job_line(at);
         at = put_words(at, "| ");
         job_at = (int)at;
         at = put_job_pick(at);
         at = put_words(at, "\n ");
-        renew_at = (int)at;
-        at = put_renew(at);
-        at = put_words(at, "\n Ah, deixa para lá.");
+        many_at = (int)at;
+        at = put_many(at);
+        at = put_words(at, "\n");
+        at = put_leave(at, job_sprite);
         job_menu = 2;
         break;
     } else switch (which) {
@@ -598,14 +644,15 @@ void sprite_text_loaded(void) {
         break;
     case T_JOBS:
         load_arrows();
-        at = put_job_line(at, job_sprite);
+        at = put_job_line(at);
         at = put_words(at, "| ");
         job_at = (int)at;
         at = put_job_pick(at);
         at = put_words(at, "\n ");
-        renew_at = (int)at;
-        at = put_renew(at);
-        at = put_words(at, "\n Oh, never mind.");
+        many_at = (int)at;
+        at = put_many(at);
+        at = put_words(at, "\n");
+        at = put_leave(at, job_sprite);
         job_menu = 2;
         break;
     }
@@ -635,8 +682,8 @@ void sprite_talk_text(CPU *c) {
         || !(MEM_R16(rec + 184) & 7u)) return;
     job_sprite = rec;
     job_menu = 1;
-    renew_month = 0;
     renew_count = contracted();
+    many = 1;
     {   /* the job offered first: the next one after the sprite's */
         uint32_t job = MEM_R16(rec + 184);
         job_pick = job & 1u ? 2 : job & 2u ? 3 : 1;
@@ -646,45 +693,39 @@ void sprite_talk_text(CPU *c) {
     want_text = T_JOBS;
 }
 
-/* a menu answered (80022CDC, a0 = 1.. the line): the job menu's (1 the job picked on that line, as
- * the hire menu's: 1-3 = bits 1, 2, 4; 2 renew; 3 never mind) */
-void sprite_menu_answered(CPU *c, uint32_t answer) {
-    if (g_view2_run || job_menu != 2) return;
-    job_menu = 0;
-    renew_at = job_at = 0;
-    if (answer == 1) answer = (uint32_t)job_pick;
-    else if (answer == 2) answer = 4;
-    else return;
-    if (answer == 4) {
-        /* renew: every sprite under contract gets 7 or 30 more days for the price shown (talk
-         * again to see the days: no text can follow the answer) */
-        int price = renew_count * (renew_month ? MONTH_PRICE : WEEK_PRICE);
-        if (renew_count < 1 || (int32_t)MEM_R32(MONEY) < price) {
-            LOGI("sprites: renewing %d needs %dG", renew_count, price);
-            return;
-        }
-        MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)price);
-        for (int i = 0; i < SPRITE_COUNT; i++) {
-            uint32_t r = sprite(i);
-            if (MEM_R16(r + 180) >= 1 && (MEM_R16(r + 184) & 7u))
-                MEM_W16(r + 180, (uint16_t)(MEM_R16(r + 180) + (renew_month ? 30 : 7)));
-        }
-        LOGI("sprites: %d renewed for %d days (%dG)", renew_count, renew_month ? 30 : 7, price);
-        return;
-    }
-    if (answer < 1 || answer > 3) return;
-    uint32_t rec = job_sprite;
+/* a sprite shown where the farmer is (moved and drawn by 8010C800: its +48 is the area's kind) */
+static int in_view(uint32_t rec) {
+    uint32_t kind = MEM_R16(rec + 48);
+    return (kind == FARM_KIND && on_farm()) || (kind == GREENHOUSE_KIND && in_greenhouse())
+        || (animals_kind(kind) && kind == MEM_R16(AREA_KIND));
+}
+
+/* off to the farm at once: it arrives (action 11) and starts its job; with 0x40 clear it works
+ * meanwhile, as one out of sight (8010CAD4) */
+static void go_to_farm(CPU *c, uint32_t rec) {
+    MEM_W16(rec + 48, FARM_KIND);
+    MEM_W16(rec + 184, (uint16_t)(MEM_R16(rec + 184) & ~0x40u));
+    MEM_W16(rec + 190, 0);
+    game_call(c, START_ACTION, rec, 11);
+}
+
+/* a sprite's new job (1 harvest, 2 water, 3 animals: the bits 1, 2, 4).
+ * The job is chosen once, when the sprite reaches the farm: action 11 starts action 8, 9 or 10
+ * (harvest, water, animals; 8010F324) with 8010CE80, and a talk on the farm doesn't stop it. A
+ * sprite at work starts the new job's action the same way (the action it would go back to, +190,
+ * too). In the barn or the coop (a job of the fields) the sprite leaves at once for the farm: a
+ * sprite is where its +48 (the kind of area, as 800A0466) says, and is moved and drawn only there
+ * (8010C800). One not shown (the others the menu sends) goes to the farm the same way in work
+ * hours, to start the new job there; at home it starts it the next morning. */
+static void set_job(CPU *c, uint32_t rec, uint32_t answer) {
     MEM_W16(rec + 184, (uint16_t)((MEM_R16(rec + 184) & ~7u) | (1u << (answer - 1))));
-    /* the job is chosen once, when the sprite reaches the farm: action 11 starts action 8, 9 or 10
-     * (harvest, water, animals; 8010F324) with 8010CE80, and a talk on the farm doesn't stop it. A
-     * sprite at work starts the new job's action the same way (the action it would go back to,
-     * +190, too). In the barn or the coop (a job of the fields) the sprite leaves at once for the
-     * farm: a sprite is where its +48 (the kind of area, as 800A0466) says, and is moved and drawn
-     * only there (8010C800); on the farm it arrives (action 11) and starts the new job; with 0x40
-     * clear it works the fields meanwhile, as one out of sight (8010CAD4) */
     uint16_t saved = MEM_R16(rec + 38);
+    uint16_t kind = MEM_R16(rec + 48);
     int work_hours = saved != 12 && MEM_R16(HOUR) - 6u < 15u;
-    if (in_greenhouse() && MEM_R16(rec + 48) == GREENHOUSE_KIND) {
+    if (!in_view(rec)) {
+        if (work_hours && (kind == FARM_KIND || kind == GREENHOUSE_KIND || animals_kind(kind)))
+            go_to_farm(c, rec);
+    } else if (kind == GREENHOUSE_KIND) {
         /* in the greenhouse: watering goes on there (action 9 works the greenhouse's beds with +48
          * 6); another job sends the sprite to the farm at once, as from the barn (action 11) */
         if (answer == 2 && saved != 9 && work_hours) {
@@ -692,21 +733,15 @@ void sprite_menu_answered(CPU *c, uint32_t answer) {
             MEM_W16(rec + 190, 0);
             game_call(c, START_ACTION, rec, 9);
         } else if (answer != 2 && work_hours) {
-            MEM_W16(rec + 48, FARM_KIND);
-            MEM_W16(rec + 184, (uint16_t)(MEM_R16(rec + 184) & ~0x40u));
-            MEM_W16(rec + 190, 0);
-            game_call(c, START_ACTION, rec, 11);
+            go_to_farm(c, rec);
         }
-    } else if (!on_farm() && answer != 3 && animals_kind(MEM_R16(rec + 48))) {
-        MEM_W16(rec + 48, FARM_KIND);
-        MEM_W16(rec + 184, (uint16_t)(MEM_R16(rec + 184) & ~0x40u));
-        MEM_W16(rec + 190, 0);
-        game_call(c, START_ACTION, rec, 11);
-    } else if (on_farm() && saved >= 8 && saved <= 10) {
+    } else if (animals_kind(kind)) {
+        if (answer != 3) go_to_farm(c, rec);
+    } else if (saved >= 8 && saved <= 10) {
         if (answer == 3) MEM_W16(rec + 34, 3);
         game_call(c, START_ACTION, rec, 7 + answer);
         if (MEM_R16(rec + 190) >= 8 && MEM_R16(rec + 190) <= 10) MEM_W16(rec + 190, (uint16_t)(7 + answer));
-    } else if (on_farm() && work_hours) {
+    } else if (work_hours) {
         /* done for the day (0x40, walking about): back to work at the new job, in work hours
          * (from 21h the sprites go home: action 12, 8010CE00) */
         MEM_W16(rec + 184, (uint16_t)(MEM_R16(rec + 184) & ~0x40u));
@@ -718,22 +753,106 @@ void sprite_menu_answered(CPU *c, uint32_t answer) {
          MEM_R16(rec + 38));
 }
 
+/* "how many" to a job: that many at it in all (ones already there count), the one talked to
+ * first, then others from the job with the most (so the rest stay as spread as they were) */
+static void send_to_job(CPU *c, uint32_t answer, int n) {
+    int want = (int)answer - 1;
+    if (job_of(job_sprite) != want) set_job(c, job_sprite, answer);
+    int have = 0;
+    for (int k = 0; k < SPRITE_COUNT; k++)
+        if (under_contract(sprite(k)) && job_of(sprite(k)) == want) have++;
+    for (; have < n; have++) {
+        int count[3] = { 0, 0, 0 };
+        for (int k = 0; k < SPRITE_COUNT; k++) {
+            uint32_t rec = in_order(k);
+            if (rec != job_sprite && under_contract(rec) && job_of(rec) != want) count[job_of(rec)]++;
+        }
+        int from = -1;
+        for (int j = 0; j < 3; j++)
+            if (count[j] && (from < 0 || count[j] > count[from])) from = j;
+        if (from < 0) break;
+        for (int k = 0; k < SPRITE_COUNT; k++) {
+            uint32_t rec = in_order(k);
+            if (rec != job_sprite && under_contract(rec) && job_of(rec) == from) {
+                set_job(c, rec, answer);
+                break;
+            }
+        }
+    }
+}
+
+/* a menu answered (80022CDC, a0 = 1.. the line): the job menu's (1 or 2: do what the first line
+ * picks to as many as the second says; 3 leave) */
+void sprite_menu_answered(CPU *c, uint32_t answer) {
+    if (g_view2_run || job_menu != 2) return;
+    job_menu = 0;
+    many_at = job_at = 0;
+    if (answer != 1 && answer != 2) return;
+    int n = many < 1 ? 1 : many;
+    if (job_pick == PICK_DISMISS) {
+        /* dismissed: no days left and no job (free for the Chef's hire); one at work goes home
+         * as at 21h (action 12). The one talked to first, then the others in_order */
+        int left = n;
+        for (int k = -1; k < SPRITE_COUNT && left > 0; k++) {
+            uint32_t rec = k < 0 ? job_sprite : in_order(k);
+            if (k >= 0 && rec == job_sprite) continue;
+            if (!under_contract(rec)) continue;
+            uint16_t was = MEM_R16(rec + 38);
+            MEM_W16(rec + 180, 0);
+            MEM_W16(rec + 184, (uint16_t)((MEM_R16(rec + 184) & ~7u) | 0x40u));
+            MEM_W16(rec + 190, 0);
+            if (was >= 8 && was <= 11) game_call(c, START_ACTION, rec, 12);
+            LOGI("sprites: sprite %u dismissed (action %u -> %u)", MEM_R16(rec + 172), was, MEM_R16(rec + 38));
+            left--;
+        }
+        return;
+    }
+    if (job_pick >= PICK_RENEW) {
+        /* renew: that many under contract (the one talked to first) get 7 or 30 more days for
+         * the price shown (talk again to see the days: no text can follow the answer) */
+        int month = job_pick == 5, price = pick_price();
+        if ((int32_t)MEM_R32(MONEY) < price) {
+            LOGI("sprites: renewing %d needs %dG", n, price);
+            return;
+        }
+        MEM_W32(MONEY, MEM_R32(MONEY) - (uint32_t)price);
+        int left = n;
+        for (int k = -1; k < SPRITE_COUNT && left > 0; k++) {
+            uint32_t rec = k < 0 ? job_sprite : in_order(k);
+            if ((k >= 0 && rec == job_sprite) || !under_contract(rec)) continue;
+            MEM_W16(rec + 180, (uint16_t)(MEM_R16(rec + 180) + (month ? 30 : 7)));
+            left--;
+        }
+        LOGI("sprites: %d renewed for %d days (%dG)", n, month ? 30 : 7, price);
+        return;
+    }
+    send_to_job(c, (uint32_t)job_pick, n);
+}
+
 /* each tick the text window is drawn (80022B98): left / right change how many, or in the job
- * menu the renewal's length */
+ * menu what to do (first answer) and how many (second) */
 void sprite_text_tick(CPU *c) {
     if (g_view2_run) return;
-    if (job_menu == 2 && renew_at) {
+    if (job_menu == 2 && job_at && many_at) {
         uint32_t held = MEM_R32(MEM_R32(PAD_STATE));
         uint32_t pressed = held & ~pad_was;
         pad_was = held;
         if (!(pressed & (PAD_LEFT | PAD_RIGHT))) return;
         uint16_t line = MEM_R16(MENU_CURSOR);
-        if (line == 0 && job_at) {
-            job_pick = pressed & PAD_RIGHT ? job_pick % 3 + 1 : (job_pick + 1) % 3 + 1;
+        int most_many = renew_count > 0 ? renew_count : 1;
+        if (line == 0) {
+            int was_renew = job_pick == PICK_RENEW || job_pick == 5;
+            job_pick = pressed & PAD_RIGHT ? job_pick % PICKS + 1 : (job_pick + PICKS - 2) % PICKS + 1;
+            int is_renew = job_pick == PICK_RENEW || job_pick == 5;
+            /* a renewal is for all of them unless fewer are picked; the rest start at 1 */
+            if (is_renew && !was_renew) many = most_many;
+            else if (!is_renew && was_renew) many = 1;
             put_job_pick((uint32_t)job_at);
+            put_many((uint32_t)many_at);
         } else if (line == 1) {
-            renew_month = !renew_month;
-            put_renew((uint32_t)renew_at);
+            many = pressed & PAD_RIGHT ? (many >= most_many ? 1 : many + 1) : (many <= 1 ? most_many : many - 1);
+            put_many((uint32_t)many_at);
+            if (job_pick == PICK_RENEW || job_pick == 5) put_job_pick((uint32_t)job_at);
         } else return;
         game_call(c, SOUND, 5, 0);
         return;
