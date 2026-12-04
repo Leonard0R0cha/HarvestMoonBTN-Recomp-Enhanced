@@ -281,6 +281,7 @@ ways:
 | F6 | CRT filter: off, scanlines, CRT (needs Vulkan, also with the CPU renderer) |
 | F7 | overlay: the CRT filter's settings, changes shown at once, and the jukebox (the farm's music of any season or of a rainy day, from the next time you come to the farm; not in online co-op); the game paused, or running behind it with "Pause the game" off (always in online co-op); hold Tab or L2 to hide it; F7 or Esc closes it |
 | F9 | 60 fps camera on / off (with `interp = 1`), to compare |
+| Ctrl+R | read the texture packs (2D, 3D, portraits) again: images edited or added since are shown at once, for making a pack |
 | F1–F4 | put memory card 1–4 in slot 1 (3 diaries each; shown in the window title; not in online co-op) |
 | L1 / R1 on a diary list | previous / next memory card (shown above the list); when loading, only cards that have a diary |
 | Triangle (hold 2 s) on a diary list | delete the diary under the cursor |

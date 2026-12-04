@@ -127,6 +127,7 @@ typedef struct {
     uint64_t key; int w, h; uint16_t *px; uint16_t *thin; uint8_t *a; uint16_t *pc;
     int nmip; int mw[TEX_MIPS], mh[TEX_MIPS]; uint16_t *mc[TEX_MIPS]; uint8_t *ma[TEX_MIPS];
     uint32_t *c8; uint32_t *m8[TEX_MIPS];
+    int64_t stamp;          /* its file's time and size (texpack_reload) */
 } TexImage;
 extern int g_texpack, g_texdump;
 /* 1: the palettes the game ships broken are mended as they are uploaded (gpu.c art_fixes) */
@@ -168,6 +169,12 @@ const TexImage *texpack_find3d(uint64_t key);
 const TexHint *texpack_hints3d(int *n);
 void     texpack_places3d(const char *dir);     /* only the places in dir's names (the dumps') */
 void     texpack_dump3d(uint64_t key, const char *name, int w, int h, const uint16_t *px);
+/* Reloading (Ctrl+R): the folders texpack_load, texpack_load3d, texpack_places3d and texpack_dump3d_to
+ * read, read again; an image whose file is as it was is kept, a changed or new one read. Only where no
+ * other thread looks for images (no in-between picture being drawn). g_texpack_gen: +1 each time, so
+ * caches of images (the GPU's, Vulkan's) drop what they made before. Returns the 2D images, *n3 the 3D. */
+int      texpack_reload(int *n3);
+extern unsigned g_texpack_gen;
 
 const uint16_t *gpu_vram(void);           /* 1024x512 16-bit VRAM (debug / screenshots) */
 uint32_t gpu_changes(void);       /* changes when anything that can alter the picture shown does */
@@ -185,6 +192,7 @@ void     view2_gpu_init(void);
 void     view2_gpu_set_upscale(int n);
 int      view2_gpu_upscale(void);
 void     view2_gpu_set_threads(int n);
+int      view2_gpu_threads(void);
 extern int view2_g_interp;           /* its own in-between pictures (gpu_interp_*), on as the game's */
 void     view2_gpu_interp_enable(void);
 int      view2_gpu_render_interp(uint32_t *out, int *w, int *h);

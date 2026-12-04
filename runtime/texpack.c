@@ -22,6 +22,14 @@ static char dump_dir[1024], dump3_dir[1024];
 #define DUMPED_N (1 << 16)
 static uint64_t dumped[DUMPED_N];   /* keys written this session (open addressing, 0 = free) */
 static int ndumped;
+/* texpack_reload: the folders read (load_dir's dir and d3, in order), and while it runs the images
+ * before it, kept when their file is as it was */
+#define LOADS_MAX 16
+static char *loads[LOADS_MAX];
+static int load_d3[LOADS_MAX], nloads, nread;
+static const TexImage *reuse, *reuse3;
+static int nreuse, nreuse3;
+unsigned g_texpack_gen;
 
 /* FNV-1a over the size and the 16-bit texels */
 uint64_t texpack_key(int w, int h, const uint16_t *px)
@@ -284,29 +292,41 @@ static int load_dir(const char *dir, int d3)
         char path[1200];
         struct stat st;
         TexImage im = { 0 };
+        const TexImage *old;
         TexHint h;
-        if (s[0] != '.' && (d3 || (strcmp(s, "dump") && strcmp(s, "portraits") && strcmp(s, "3d")))) {
-            snprintf(path, sizeof path, "%s/%s", dir, s);
-            if (!stat(path, &st) && S_ISDIR(st.st_mode)) {
+        int64_t stamp;
+        snprintf(path, sizeof path, "%s/%s", dir, s);
+        if (s[0] == '.' || stat(path, &st))
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            if (d3 || (strcmp(s, "dump") && strcmp(s, "portraits") && strcmp(s, "3d")))
                 load_dir(path, d3);
-                continue;
-            }
+            continue;
         }
         if (d3 ? !name3d(s, &im.key, &h) :
                  strlen(s) != 20 || strspn(s, "0123456789abcdefABCDEF") != 16 || (strcmp(s + 16, ".png") && strcmp(s + 16, ".PNG")))
             continue;
         if (d3)
             add_hint(&h);
-        if (d3 == 2 || (d3 ? texpack_find3d(im.key) : texpack_find(strtoull(s, NULL, 16))))
-            continue;                       /* the same key again (e.g. .png and .PNG): keep the first */
-        snprintf(path, sizeof path, "%s/%s", dir, s);
-        if (!(im.px = png_load(path, &im.w, &im.h, &im.a, &im.pc, &im.c8)))
-            continue;
-        if (!d3)
+        else
             im.key = strtoull(s, NULL, 16);
-        im.thin = NULL;
-        im.nmip = 0;
-        make_mips(&im);
+        if (d3 == 2 || (d3 ? texpack_find3d(im.key) : texpack_find(im.key)))
+            continue;                       /* the same key again (e.g. .png and .PNG): keep the first */
+        stamp = (int64_t)st.st_mtime * 1000003 + (int64_t)st.st_size;
+        old = (d3 ? nreuse3 : nreuse) ? bsearch(&im, d3 ? reuse3 : reuse, (size_t)(d3 ? nreuse3 : nreuse), sizeof im, key_cmp) : NULL;
+        if (old && old->stamp == stamp)
+            im = *old;                      /* texpack_reload: the file as it was */
+        else {
+            im.a = NULL;
+            im.pc = NULL;
+            if (!(im.px = png_load(path, &im.w, &im.h, &im.a, &im.pc, &im.c8)))
+                continue;
+            im.thin = NULL;
+            im.nmip = 0;
+            im.stamp = stamp;
+            make_mips(&im);
+            nread++;
+        }
         *set = realloc(*set, (size_t)(*n + 1) * sizeof **set);
         (*set)[(*n)++] = im;
         qsort(*set, (size_t)*n, sizeof **set, key_cmp);
@@ -315,8 +335,17 @@ static int load_dir(const char *dir, int d3)
     return *n;
 }
 
+static void remember(const char *dir, int d3)
+{
+    if (nloads < LOADS_MAX && (loads[nloads] = malloc(strlen(dir) + 1))) {
+        strcpy(loads[nloads], dir);
+        load_d3[nloads++] = d3;
+    }
+}
+
 int texpack_load(const char *dir)
 {
+    remember(dir, 0);
     load_dir(dir, 0);
     g_texpack = nimgs > 0;
     return nimgs;
@@ -324,6 +353,7 @@ int texpack_load(const char *dir)
 
 int texpack_load3d(const char *dir)
 {
+    remember(dir, 1);
     load_dir(dir, 1);
     g_texpack3d = nimgs3 > 0;
     return nimgs3;
@@ -402,13 +432,47 @@ void texpack_dump_to(const char *dir)
 
 void texpack_places3d(const char *dir)
 {
+    remember(dir, 2);
     load_dir(dir, 2);
+}
+
+int texpack_reload(int *n3)
+{
+    int i, d2 = 0, d3 = 0;
+    /* ponytail: the arrays before and the images whose file changed aren't freed (drawing threads, HD
+     * rectangles and caches may still point at them): the size of what was edited, each reload */
+    reuse = imgs;
+    nreuse = nimgs;
+    reuse3 = imgs3;
+    nreuse3 = nimgs3;
+    imgs = imgs3 = NULL;
+    nimgs = nimgs3 = 0;
+    free(hints);
+    hints = NULL;
+    nhints = 0;
+    nread = 0;
+    for (i = 0; i < nloads; i++) {
+        load_dir(loads[i], load_d3[i]);
+        d2 |= !load_d3[i];
+        d3 |= load_d3[i] == 1;
+    }
+    reuse = reuse3 = NULL;
+    nreuse = nreuse3 = 0;
+    if (d2)
+        g_texpack = nimgs > 0;
+    if (d3)
+        g_texpack3d = nimgs3 > 0;
+    __atomic_add_fetch(&g_texpack_gen, 1u, __ATOMIC_RELEASE);
+    *n3 = nimgs3;
+    LOGI("textures reloaded: %d 2D, %d 3D images (%d read again)", nimgs, nimgs3, nread);
+    return nimgs;
 }
 
 void texpack_dump3d_to(const char *dir)
 {
     snprintf(dump3_dir, sizeof dump3_dir, "%s", dir);
     mkdirs(dir);
+    remember(dir, 2);
     load_dir(dir, 2);           /* the places of those dumped before (after a save state is loaded) */
     g_texdump3d = 1;
 }
