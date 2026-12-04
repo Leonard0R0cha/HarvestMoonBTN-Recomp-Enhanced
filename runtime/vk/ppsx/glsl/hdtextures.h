@@ -128,10 +128,14 @@ vec4 sample_hd_texture_bilinear(vec2 uv /* hd */, const in LevelInfo level, inou
 
 	// test for fully transparent texel
 	// this ditches semi-transparency information, .w (or .a) is now a weight for true transparency
-	texel_00.w = float(texel_00 != vec4(0.0));
-	texel_10.w = float(texel_10 != vec4(0.0));
-	texel_01.w = float(texel_01 != vec4(0.0));
-	texel_11.w = float(texel_11 != vec4(0.0));
+	// HMBTN: not for a texture pack image with smooth edges (0x1000): premultiplied, its alpha is kept,
+	// else a faint edge texel (dark: its colour times a small alpha) is drawn opaque, a dark outline
+	if ((vParam.z & 0x1000) == 0) {
+		texel_00.w = float(texel_00 != vec4(0.0));
+		texel_10.w = float(texel_10 != vec4(0.0));
+		texel_01.w = float(texel_01 != vec4(0.0));
+		texel_11.w = float(texel_11 != vec4(0.0));
+	}
 		
 	// average samples
 	return texel_00 * (1. - uv_frac.x) * (1. - uv_frac.y)
@@ -201,7 +205,7 @@ vec4 sample_hd_texture_trilinear(vec2 uv /* sd */, out bool valid) {
 		color = color_high;
 	}
 	// This check is probably unnecessary, because if opacity is <= 1e-6 then the fragment will be discarded and color.rgb will be unused anyway
-	if (color.a > 1e-6) {
+	if (color.a > 1e-6 && (vParam.z & 0x1000) == 0) {	// (smooth: stays premultiplied, as its blend wants)
 		// Remove the influence of transparent samples on the color (transparent samples are vec4(0.0), so they will move the color towards black)
 		color.rgb /= color.a;
 	}
