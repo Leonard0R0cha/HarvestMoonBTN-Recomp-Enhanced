@@ -16,6 +16,7 @@
 extern "C" void log_msg(int level, const char *fmt, ...);
 extern "C" int g_pgxp_persp, g_pgxp_cracks;
 extern "C" double g_depth_margin;
+extern "C" unsigned g_texpack_gen;     /* +1 on each texture pack reload (Ctrl+R): drop images made from the old */
 
 using namespace Vulkan;
 using namespace PSX;
@@ -293,6 +294,9 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 	const unsigned sy = r->d3 ? std::min(std::max(unsigned(ceilf(r->sv)), 1u), 4096u / nv) : scale;
 	unsigned W = nu * sx, H = nv * sy;
 	auto key = std::make_tuple(r->key, ua, v_lo, nu, nv, r->u0, r->v0, r->su, r->sv);
+	static unsigned pack;
+	if (pack != __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE))
+		pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE), rep_images.clear();
 	if (rep_images.size() > 1024 && !rep_images.count(key))
 		rep_images.clear();     // ponytail: dropped all at once; an LRU if packs get big
 	ImageHandle &img = rep_images[key];
@@ -1616,8 +1620,9 @@ static void hd_compose(ImageHandle &keep, ImageHandle &pre_keep, const ImageHand
 		quad = device->create_buffer(bi, corners);
 		prog = device->request_program(hd_quad_vert, sizeof hd_quad_vert, hd_quad_frag, sizeof hd_quad_frag);
 	}
-	if (hd_images.size() > 32)
-		hd_images.clear();     /* ponytail: dropped all at once, like rep_images */
+	static unsigned pack;
+	if (hd_images.size() > 32 || pack != __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE))
+		pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE), hd_images.clear();     /* ponytail: dropped all at once, like rep_images */
 	std::vector<const HdImages *> ims;
 	for (const VkHdPiece &p : pieces)       /* made (and uploaded) before the commands below */
 		ims.push_back(&hd_images_of(p));

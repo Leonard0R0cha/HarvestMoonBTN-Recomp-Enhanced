@@ -1833,6 +1833,31 @@ static void test_texpack3d(void)
     quad3d_at(0x7801u);
     CHECK(quad3d_bad(out, 0) == 0, "texpack3d: another palette is another image");
 
+    {                                                 /* Ctrl+R: the folders read again */
+        static const char other[] = "0000000000000001-00000000-4-0-0-4x16";
+        const uint16_t *kept = texpack_find3d(texpack_key3d(u, p, 4))->px, *kept2;
+        char path[400];
+        int n3;
+        texpack_dump3d(2, other, 32, 32, rep);        /* a new file */
+        texpack_reload(&n3);
+        CHECK(n3 == 2 && texpack_find3d(texpack_key3d(u, p, 4))->px == kept && texpack_find3d(texpack_key3d(1, 0, 4)),
+              "texpack reload: a new file read, the one as it was kept (%d images)", n3);
+        kept2 = texpack_find3d(texpack_key3d(1, 0, 4))->px;
+        quad3d();
+        CHECK(quad3d_bad(out, rep[0]) == 0, "texpack reload: drawn as before");
+        snprintf(path, sizeof path, "texpack_test/3d/%s.png", name);
+        remove(path);                                 /* the replacement edited: 1x, another colour */
+        for (i = 0; i < 16 * 16; i++)
+            rep[i] = rgb15(0, 31, 31);
+        texpack_dump3d(3, name, 16, 16, rep);
+        g_texdump3d = 0;
+        texpack_reload(&n3);
+        CHECK(texpack_find3d(texpack_key3d(1, 0, 4))->px == kept2 && texpack_find3d(texpack_key3d(u, p, 4))->w == 16,
+              "texpack reload: the edited file read again, the other kept");
+        quad3d();
+        { long b = quad3d_bad(out, rep[0]); CHECK(b == 0, "texpack reload: the edited image drawn: %ld", b); }
+    }
+
     g_texpack3d = g_texdump3d = g_pgxp = g_pgxp_persp = 0;
     g_smooth_sprites = 1;
     gpu_set_upscale(1);

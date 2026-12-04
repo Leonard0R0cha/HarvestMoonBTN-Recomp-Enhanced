@@ -478,6 +478,12 @@ title screen's pictures.
    kept in folders of `textures/` (e.g. `textures/sprites/`): every folder is read but `dump/`,
    `portraits/` (the downloaded portrait pack, switched on its own) and `3d/` (the 3D pack).
 3. Play with `texturepack = 1`. The images are read when the game starts; the log says how many.
+   **Ctrl+R** reads the pack's folders again while playing (the 3D pack's and the portraits' too):
+   an image saved since, or new, is shown from the next picture, so a pack can be drawn with the game
+   beside it. Only files whose time or size changed are read again; a message says how many images
+   there are. It happens between pictures, once the drawing threads and the in-between pictures are
+   done; then the GPU's and Vulkan's caches of pack images start again (`g_texpack_gen`). The images
+   before aren't freed (a picture being shown may still use them): a few MB per reload of a big pack.
 
 **One sprite, several textures.** A replacement covers one texture, and the game often draws what
 looks like one sprite from several: each animation frame is its own (Karen walking: about five),
@@ -644,7 +650,7 @@ is looked at again, and taken as an image when its content hashes to a U one of 
 
 **Making a pack.** Play with `dumptextures3d = 1` through the places to redraw (walking into an area
 uploads its textures), draw the images anew in `textures/3d/` under the same names, and play with
-`texturepack3d = 1`. Keep the dumps: their names are where the images are found after a save state.
+`texturepack3d = 1` (Ctrl+R shows images saved since, as for the 2D pack). Keep the dumps: their names are where the images are found after a save state.
 
 **How it's drawn.** The polygon is drawn as before (corners, depth, colour, blending, perspective);
 only each pixel's texel comes from the image: the polygon's UV at that pixel (perspective-correct with

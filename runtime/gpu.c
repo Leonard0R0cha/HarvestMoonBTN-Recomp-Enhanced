@@ -2261,6 +2261,7 @@ static int vg_page_clean(uint64_t gen)
 typedef struct {
     uint64_t gen;                   /* vg_gen when the key was made; 0 = free */
     const TexImage *img;
+    unsigned pack;                  /* g_texpack_gen then (img: of the pack as it was read) */
     int32_t u, v, w, h;
     uint32_t tp_x, tp_y, mode;
     uint16_t clut[256];
@@ -2282,7 +2283,8 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
                      (S.tp_y >> 4) + S.tex_mode;
         e = &box_keys[(m ^ (m >> 6)) & 63u];
         if (e->gen && e->u == u0 && e->v == v0 && e->w == w && e->h == h && e->tp_x == S.tp_x && e->tp_y == S.tp_y &&
-            e->mode == S.tex_mode && !memcmp(e->clut, tex_clut, ncl * sizeof *tex_clut) && vg_page_clean(e->gen))
+            e->mode == S.tex_mode && !memcmp(e->clut, tex_clut, ncl * sizeof *tex_clut) && vg_page_clean(e->gen) &&
+            e->pack == __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE))
             return e->img;
     }
     for (y = 0; y < h; y++)
@@ -2296,6 +2298,7 @@ static const TexImage *texpack_box(int32_t u0, int32_t v0, int32_t w, int32_t h)
     if (!e)
         return g_texpack ? texpack_find(key) : NULL;
     e->gen = vg_gen;
+    e->pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE);
     e->img = g_texpack ? texpack_find(key) : NULL;
     e->u = u0;
     e->v = v0;

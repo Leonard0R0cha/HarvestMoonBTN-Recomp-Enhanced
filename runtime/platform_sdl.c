@@ -1418,6 +1418,7 @@ static void throttle(void) {
 static SDL_Thread *interp_thread[INTERP_WORKERS];
 static SDL_sem *interp_go[INTERP_WORKERS], *interp_done;
 static int interp_pending;          /* workers still drawing */
+static int pack_reload;             /* Ctrl+R pressed: the texture packs read again */
 static int interp_jobs;             /* 1: the game's in-between picture, 2: farmer 2's window's, 3: both */
 void place_thread(int which, int nbands);   /* cpu_place.c */
 
@@ -1608,6 +1609,8 @@ void platform_frame(void) {
                     savestate_request(0, savestate_slot());     /* save state (savestate.c; slots in F7) */
                 } else if (ev.key.keysym.scancode == SDL_SCANCODE_F10) {
                     savestate_request(1, savestate_slot());
+                } else if (ev.key.keysym.scancode == SDL_SCANCODE_R && (ev.key.keysym.mod & KMOD_CTRL)) {
+                    pack_reload = 1;            /* done below, between pictures */
                 } else if (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && fullscreen) {
                     fullscreen = 0;
                     SDL_SetWindowFullscreen(win, 0);
@@ -1634,6 +1637,20 @@ void platform_frame(void) {
          * however the game's work is spread over its VBlanks (drawing a frame can take longer than
          * one), and an in-between picture has until then to be drawn */
         throttle();
+    }
+    if (pack_reload) {
+        /* Ctrl+R: the texture packs' folders read again, with nothing else looking for images: the
+         * in-between pictures' workers and the band workers done first */
+        pack_reload = 0;
+        if (interp_pending) {
+            gpu_interp_late();
+            view2_gpu_interp_late();
+        }
+        for (; interp_pending; interp_pending--) SDL_SemWait(interp_done);
+        gpu_set_threads(gpu_threads());             /* (waits for the bands, changes nothing) */
+        view2_gpu_set_threads(view2_gpu_threads());
+        int n3, n2 = texpack_reload(&n3);
+        overlay_reloaded(n2, n3);
     }
     static int render_all = -1;     /* timing test: headless runs make every picture, as a window does */
     if (render_all < 0) render_all = getenv("HMBTN_RENDER_ALL") != NULL;

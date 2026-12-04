@@ -23,7 +23,7 @@ enum { T_FILTER, T_OFF, T_SCAN, T_CRT, T_NEEDS_VK, T_RESET, T_SAVE, T_SAVED, T_N
        T_MUSIC_ONLINE, T_STATES, T_EMPTY, T_LOAD, T_STATE_KEYS, T_OTHER_BUILD,
        /* save states' results (SS_WAITING ...) */
        T_SS_WAITING, T_SS_SAVED, T_SS_LOADED, T_SS_EMPTY, T_SS_BUSY, T_SS_TIMEOUT, T_SS_ONLINE, T_SS_APART,
-       T_SS_OTHER, T_SS_ERROR, T_N };
+       T_SS_OTHER, T_SS_ERROR, T_RELOADED, T_N };
 static const char *const texts[3][T_N] = {
     { "CRT filter", "Off", "Scanlines", "CRT", "Needs Vulkan, which isn't available here.", "Reset", "Save",
       "Saved in hmbtn.ini", "Could not save hmbtn.ini", "F7 or Esc: back to the game",
@@ -37,7 +37,7 @@ static const char *const texts[3][T_N] = {
       "Waiting for the game...", "Saved slot %d", "Loaded slot %d", "Slot %d is empty",
       "Can't save now: the memory card is in use", "The game is busy (loading): try again",
       "Not while playing online", "Not while the farmers are apart",
-      "Slot %d was made by another version of the game", "Could not write or read the state file" },
+      "Slot %d was made by another version of the game", "Could not write or read the state file", "Textures reloaded: %d 2D, %d 3D" },
     { "Filtro CRT", "Desligado", "Scanlines", "CRT", "Precisa de Vulkan, que n\xc3\xa3o est\xc3\xa1 dispon\xc3\xadvel aqui.",
       "Restaurar", "Salvar", "Salvo em hmbtn.ini", "N\xc3\xa3o foi poss\xc3\xadvel salvar o hmbtn.ini",
       "F7 ou Esc: voltar ao jogo", "Ctrl+clique num controle para digitar um valor.", "Bordas 3D suaves",
@@ -51,7 +51,8 @@ static const char *const texts[3][T_N] = {
       "N\xc3\xa3o d\xc3\xa1 para salvar agora: o cart\xc3\xa3o de mem\xc3\xb3ria est\xc3\xa1 em uso",
       "O jogo est\xc3\xa1 ocupado (carregando): tente de novo", "N\xc3\xa3o durante o jogo online",
       "N\xc3\xa3o com os fazendeiros separados", "O espa\xc3\xa7o %d foi feito por outra vers\xc3\xa3o do jogo",
-      "N\xc3\xa3o foi poss\xc3\xadvel gravar ou ler o arquivo" },
+      "N\xc3\xa3o foi poss\xc3\xadvel gravar ou ler o arquivo",
+      "Texturas recarregadas: %d 2D, %d 3D" },
     { "Filtro CRT", "Apagado", "Scanlines", "CRT", "Necesita Vulkan, que no est\xc3\xa1 disponible aqu\xc3\xad.",
       "Restablecer", "Guardar", "Guardado en hmbtn.ini", "No se pudo guardar hmbtn.ini",
       "F7 o Esc: volver al juego", "Ctrl+clic en un control para escribir un valor.", "Bordes 3D suaves",
@@ -65,7 +66,7 @@ static const char *const texts[3][T_N] = {
       "No se puede guardar ahora: la tarjeta de memoria est\xc3\xa1 en uso",
       "El juego est\xc3\xa1 ocupado (cargando): int\xc3\xa9ntalo de nuevo", "No mientras se juega en l\xc3\xadnea",
       "No con los granjeros separados", "La ranura %d es de otra versi\xc3\xb3n del juego",
-      "No se pudo escribir ni leer el archivo" },
+      "No se pudo escribir ni leer el archivo", "Texturas recargadas: %d 2D, %d 3D" },
 };
 
 static const char *T(int i)
@@ -401,6 +402,13 @@ static bool toast_on()
         toast_until = now_ms() + 3000;
     }
     return toast[0] && now_ms() < toast_until;
+}
+
+/* texture packs reloaded (Ctrl+R): how many images, for 3 seconds */
+extern "C" void overlay_reloaded(int n2, int n3)
+{
+    snprintf(toast, sizeof toast, T(T_RELOADED), n2, n3);
+    toast_until = now_ms() + 3000;
 }
 
 extern "C" int overlay_visible(void)
