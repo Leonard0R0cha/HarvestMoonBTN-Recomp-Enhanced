@@ -207,7 +207,7 @@ GROUP_TITLES = {
 # the option, and both side by side when it is clicked. The captions: an option's own values, or None for
 # the language's Off/On. An option without its two pictures shows none.
 OPTION_PICTURES = {'widescreen': ('Off', '16:9'), 'upscale': ('1x', '4x'), 'staminabar': None, 'portraits': None,
-                   'pgxp': None, 'scaling': ('sharp-bilinear', 'smooth')}
+                   'pgxp': None, 'scaling': ('sharp-bilinear', 'smooth'), 'truecolor': None}
 
 # Video presets by processor: the picture is drawn by the processor (no graphics card needed), and
 # the internal resolution is what costs. Every effect stays on; only the resolution changes.
