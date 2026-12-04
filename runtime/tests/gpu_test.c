@@ -1700,6 +1700,11 @@ static void test_texpack(void)
         CHECK(smooth != nearest && smooth != argb15(rep[1]) && smooth != argb15(rep[16]) && smooth != argb15(rep[17]),
               "texpack: smoothsprites: the edge next to a see-through pixel is blended");
         CHECK(((inside >> 3) & 31u) == 25u, "texpack: smoothsprites: inside, the colours mixed (blue stays 25)");
+        /* a mirrored quad (u steps back across x): its image, not one averaged colour (the 1x1 mip) */
+        player_quad(t2, 1);
+        gpu_render_display(out, &w, &h);
+        CHECK(((out[615 * w + 604] >> 19) & 31u) > ((out[615 * w + 626] >> 19) & 31u) + 8u,
+              "texpack: smoothsprites: a mirrored sprite keeps its image (red falls to the right)");
         g_smooth_sprites = 0;
     }
     t1[63] = 0;                                          /* a texture without replacement: drawn as usual */
