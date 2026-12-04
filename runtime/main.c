@@ -834,12 +834,12 @@ int main(int argc, char **argv) {
     if (g_cfg.buttonprompts && gpu_upscale() < 2 && !(vk && g_cfg.upscale > 1))
         LOGW("button prompts need upscale 2 or more");
     else if (g_cfg.buttonprompts) {
-        char dir[1200], b[4][128];
-        const char *bind[4] = { b[0], b[1], b[2], b[3] };
-        for (int i = 0; i < 4; i++)     /* cross, circle, square, triangle: the controller's or the keyboard's */
+        char dir[1200], b[8][128];
+        const char *bind[8] = { b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7] };
+        for (int i = 0; i < 8; i++)     /* cross .. triangle, l1 .. r2: the controller's or the keyboard's */
             platform_first_binding(g_cfg.buttonprompts == 2, 4 + i, b[i], sizeof b[i]);
         snprintf(dir, sizeof dir, "%sbutton-styles", exe_dir);
-        LOGI("button prompts: %d of the font's button glyphs drawn anew", texpack_buttons(dir, g_cfg.buttonprompts, bind));
+        LOGI("button prompts: %d of the PS buttons in texts drawn anew", texpack_buttons(dir, g_cfg.buttonprompts, bind));
         g_hd_images = g_cfg.hdimages;
         g_smooth_sprites = g_cfg.smoothsprites;
     }

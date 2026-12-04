@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Draws the button prompt images (hmbtn.ini buttonprompts) into dist-template/button-styles/:
 
-  ps/<button>.png    cross circle square triangle: PlayStation symbols on a dark button
+  ps/<button>.png    cross circle square triangle: PlayStation symbols on a dark button; l1 r1 l2 r2:
+                     the shoulder buttons, their names on a dark pill
   xbox/<name>.png    each SDL controller button (a b x y leftshoulder ... lefttrigger righttrigger)
   pc/<name>.png      key caps, one for each SDL key name (Return, Space, X, Keypad 8, ...)
 
 The game shows the one bound first to each PS button (key_* / pad_* in hmbtn.ini) in place of the
 font's PS glyphs. Each is an 80x80 RGBA square: the game puts it over the glyph's box (texpack.c
-button_cell). Only shapes, letters and colours: no logos or artwork of anyone's.
+button_cell; L1 R1 L2 R2, written as two letters, over both). Only shapes, letters and colours: no
+logos or artwork of anyone's.
 
 A file's name is the binding's name: lower case, a space as '-', any other character but a-z 0-9
 as '_' and its hex code ("Right Shift" -> right-shift, "/" -> _2f). texpack.c names them the same.
@@ -86,6 +88,9 @@ def arrow(d, cx, cy, size, angle, fill):
     d.polygon(out, fill=fill)
 
 
+WHITE = (238, 240, 244)
+
+
 # ------------------------------------------------------------------ PlayStation
 PS_COLOURS = {'cross': (120, 170, 255), 'circle': (255, 96, 104), 'square': (240, 130, 220),
               'triangle': (70, 210, 160)}
@@ -93,8 +98,9 @@ PS_COLOURS = {'cross': (120, 170, 255), 'circle': (255, 96, 104), 'square': (240
 
 def ps(button):
     im, d = canvas()
-    disc(d)
-    c, w = PS_COLOURS[button], p(.1)
+    if button in PS_COLOURS:
+        disc(d)
+    c, w = PS_COLOURS.get(button), p(.1)
     if button == 'cross':
         d.line([p(.27), p(.27), p(.73), p(.73)], fill=c, width=int(w))
         d.line([p(.27), p(.73), p(.73), p(.27)], fill=c, width=int(w))
@@ -102,8 +108,11 @@ def ps(button):
         d.ellipse([p(.24), p(.24), p(.76), p(.76)], outline=c, width=int(w))
     elif button == 'square':
         d.rectangle([p(.27), p(.27), p(.73), p(.73)], outline=c, width=int(w))
-    else:
+    elif button == 'triangle':
         d.polygon([(p(.5), p(.22)), (p(.78), p(.7)), (p(.22), p(.7))], outline=c, width=int(w))
+    else:                                   # l1 r1 l2 r2
+        pill(d, top=.2, bottom=.8)
+        text(d, button.upper(), p(.5), p(.51), p(.4), WHITE, p(.7))
     return im
 
 
@@ -112,7 +121,6 @@ XBOX_FACE = {'a': (90, 200, 70), 'b': (240, 70, 70), 'x': (70, 140, 255), 'y': (
 XBOX_LABEL = {'leftshoulder': 'LB', 'rightshoulder': 'RB', 'lefttrigger': 'LT', 'righttrigger': 'RT',
               'leftstick': 'LS', 'rightstick': 'RS', 'misc1': 'M1', 'paddle1': 'P1', 'paddle2': 'P2',
               'paddle3': 'P3', 'paddle4': 'P4', 'touchpad': 'TP'}
-WHITE = (238, 240, 244)
 
 
 def xbox(name):
@@ -196,7 +204,7 @@ def key_cap(name):
 
 
 def main():
-    for b in PS_COLOURS:
+    for b in list(PS_COLOURS) + ['l1', 'r1', 'l2', 'r2']:
         done(ps(b), os.path.join(OUT, 'ps', b + '.png'))
     for n in XBOX_NAMES:
         done(xbox(n), os.path.join(OUT, 'xbox', file_name(n) + '.png'))

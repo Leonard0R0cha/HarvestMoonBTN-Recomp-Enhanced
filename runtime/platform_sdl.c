@@ -102,7 +102,7 @@ bool platform_set_binding(const char *key, const char *val) {
 }
 
 /* The first key (pad 0) or controller button (pad 1) bound to PS button i (ps_buttons' order: 4 cross ..
- * 7 triangle) as written in hmbtn.ini, for the button prompts (texpack_buttons); "" if none. */
+ * 7 triangle, 8 l1 .. 11 r2) as written in hmbtn.ini, for the button prompts (texpack_buttons); "" if none. */
 void platform_first_binding(int pad, int i, char *out, size_t n) {
     const char *s = pad ? bind_pad[i] : bind_keys[i];
     size_t k = 0;
