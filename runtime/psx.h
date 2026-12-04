@@ -155,6 +155,7 @@ void cheats_tick(void);         /* cheats.c: each farm tick */
 #define CHEATS 6                /* money, stamina, clock, rucksack, materials, tools */
 void cheats_set(const int v[CHEATS]);   /* ... changed while the game runs */
 int config_cheats(int v[CHEATS]);       /* main.c: the ini's cheats, if it changed */
+void config_user_dir(char *out, size_t n);   /* main.c: the per-user folder (read-only game folder) */
 void open_cheats_window(void);  /* main.c: F5, the launcher's Cheats page */
 extern int g_jukebox;           /* jukebox.c: the farm's music chosen (0 the game's, 1..4 seasons, 22 rain) */
 void jukebox_set(int song);     /* ... chosen: plays from the next time the farm is entered */

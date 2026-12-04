@@ -409,9 +409,9 @@ static uint16_t script_pad(int frame, int p2) {
 }
 
 /* ------------------------------------------------------------------ screenshots */
-static void write_bmp(const char *path, const uint32_t *px, int w, int h) {
+static int write_bmp(const char *path, const uint32_t *px, int w, int h) {
     FILE *f = fopen(path, "wb");
-    if (!f) return;
+    if (!f) return 0;
     uint32_t rowb = (uint32_t)w * 3, pad = (4 - rowb % 4) % 4, img = (rowb + pad) * (uint32_t)h;
     uint8_t hdr[54] = { 'B', 'M' };
     uint32_t fsz = 54 + img;
@@ -434,7 +434,7 @@ static void write_bmp(const char *path, const uint32_t *px, int w, int h) {
         }
         fwrite(row, 1, rowb + pad, f);
     }
-    fclose(f);
+    return fclose(f) == 0;
 }
 
 /* A widescreen picture as it is shown: widened by 1 / squeeze, linear between columns. */
@@ -468,9 +468,23 @@ static void save_screenshot_as(const char *name, const uint32_t *px, int w, int 
     mkdir(g_cfg.screenshot_dir, 0755);
 #endif
     snprintf(path, sizeof path, "%s/%s_%06llu.bmp", g_cfg.screenshot_dir, name, (unsigned long long)frame);
-    write_bmp(path, wpx ? wpx : px, w, h);
+    int ok = write_bmp(path, wpx ? wpx : px, w, h);
+    if (!ok) {      /* the game folder read-only: the per-user folder's, from now on */
+        char d[1100];
+        config_user_dir(d, sizeof d);
+        snprintf(g_cfg.screenshot_dir, sizeof g_cfg.screenshot_dir, "%s/screenshots", d);
+#ifdef _WIN32
+        _mkdir(g_cfg.screenshot_dir);
+#else
+        mkdir(g_cfg.screenshot_dir, 0755);
+#endif
+        LOGW("screenshot: can't write %s; using %s", path, g_cfg.screenshot_dir);
+        snprintf(path, sizeof path, "%s/%s_%06llu.bmp", g_cfg.screenshot_dir, name, (unsigned long long)frame);
+        ok = write_bmp(path, wpx ? wpx : px, w, h);
+    }
     free(wpx);
-    LOGI("screenshot %s (%dx%d)", path, w, h);
+    if (ok) LOGI("screenshot %s (%dx%d)", path, w, h);
+    else LOGE("screenshot: can't write %s", path);
 }
 
 /* HD images (gpu.h g_hd_images): the pieces of the HD rectangles in the picture shown, from the
