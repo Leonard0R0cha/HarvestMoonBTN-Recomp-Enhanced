@@ -11,6 +11,7 @@ int  overlay_open(void);
 int  overlay_visible(void);         /* open, or a message of its own on the picture (a save state's result) */
 int  overlay_pauses(void);          /* open, with "Pause the game" on (else the game runs behind it) */
 void overlay_show(int on);
+void overlay_reloaded(int n2, int n3);     /* a message: texture packs reloaded (Ctrl+R), how many images */
 /* an SDL_Event for the overlay (while open); mx, my: the window's pixels per mouse unit */
 void overlay_event(const void *sdl_event, float mx, float my);
 void overlay_frame(int w, int h, float seconds);    /* the overlay's next picture (w x h: the window's pixels) */
