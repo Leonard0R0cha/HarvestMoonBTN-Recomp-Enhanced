@@ -370,6 +370,8 @@ void farm_area_loaded(uint32_t entry);
 void build_card_save(void);
 void build_card_load(void);      /* fixes.c: the greenhouse stands through the storms */
 uint32_t bulk_feed_most(CPU *c, uint32_t most);   /* ... and fodder / chicken feed up to 999 */
+uint32_t egg_reach(uint32_t half, uint32_t item);       /* eggs picked up from wider (eggreach) */
+void x_look_end(void);
 int door_reach(CPU *c);                                /* X doors taken from wider (doorreach) */
 int door_box(uint32_t e, int32_t box[4]);              /* a door event's box, wider with doorreach */
 int ship_reach(CPU *c);                                /* a thrown item falling near a shipping bin */

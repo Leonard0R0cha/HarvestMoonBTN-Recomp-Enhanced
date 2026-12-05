@@ -151,7 +151,28 @@ static void crop_face_point(CPU *c, uint32_t sp, uint32_t player) {
     face_own_ripe = ripe_in(c, gh, col, row);              /* else the ripe one under the player */
 }
 
+/* Eggs picked up from wider (eggreach): what X picks up from the floor is what the look-ahead
+ * (800CB114 with a2 = 24, every other frame) finds 128 in front of the farmer: the floor items
+ * (24 bytes each, 197 of them from *(8007A5C4): +2 the item, +4 bit 1 on the floor, +8/+16 x, z)
+ * answer when that point is inside their box (800BE94C), the item's half size at +36/+38 of its
+ * entry in the item table (*8006C858, 40 bytes each): 100 for an egg, 50 for a small one, so the
+ * farmer had to stand almost exactly in line with it. The eggs (232 golden, 290-292) get
+ * EGG_REACH there, for the X look-ahead only (walking into them is the game's own). The nests are
+ * 400 apart, so two boxes never overlap. */
+#define EGG_REACH 190
+static int x_looking;
+
+void x_look_end(void) { x_looking = 0; }
+
+uint32_t egg_reach(uint32_t half, uint32_t item) {
+    if (!x_looking || !g_cfg.eggreach) return half;
+    uint16_t id = MEM_R16(item + 2u);
+    if (id != 232 && (id < 290 || id > 292)) return half;
+    return (int16_t)half < EGG_REACH ? EGG_REACH : half;
+}
+
 uint32_t crop_walk_mask(CPU *c, uint32_t mask, uint32_t why, uint32_t player, uint32_t sp) {
+    x_looking = why == 24;
     if (why == 56 || why == 0) mask = run_through_mask(mask, player);
     if (!g_cfg.cropwalk) return mask;
     if (why == 56 || why == 0) return mask | CROP_WALK;
