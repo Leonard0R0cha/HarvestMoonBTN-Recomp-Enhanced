@@ -593,6 +593,9 @@ replacement shows every one of its columns.
 semi-transparent, like the shadows. A dump that kept the bit (as alpha) would look half see-through
 in every image editor. So the images carry colour and transparency only, and a replaced pixel takes
 bit 15 from the texture's own texel under it: the shadows stay see-through, with or without a pack.
+Vulkan does the same in its shader (`primitive.frag`: the image's colour, the texel's alpha); before,
+it took the image's own alpha, so on a semi-transparent polygon every replaced pixel blended (the
+summit's far hills, whose see-through texels are only their top rows, came out dark and hazy).
 
 **What it costs.** Measured in the recorded session at upscale 4 with every sprite replaced: the
 hashing takes about 0.05 ms per frame on the farm and 2 ms on the title screen (its pictures are two
