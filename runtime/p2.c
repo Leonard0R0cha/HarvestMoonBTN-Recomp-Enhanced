@@ -639,6 +639,8 @@ static uint32_t trade_slot(int32_t slot, int32_t page) {
 /* entry of 800F7D34 (a0 / a2 the slot and page moved from, a1 / a3 to): in a trade's menu, nothing
  * goes to the storage's places beyond the other farmer's, and nothing is piled on the same thing
  * there (the storage piles them, x2: those places are the other farmer's rucksack) */
+int p2_trading(void) { return trade_who != 0; }
+
 int p2_trade_move(CPU *c) {
     if (!trade_who) return 0;
     for (int k = 0; k < 2; k++) {

@@ -116,6 +116,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'cropwalk', 'bool'),
     ('mods', 'behaviour', 'staminabar', 'bool'),
     ('mods', 'behaviour', 'bulkfood', 'bool'),
+    ('mods', 'behaviour', 'bagstack', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
     ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
     ('mods', 'behaviour', 'sturdygreenhouse', 'bool'),
@@ -170,7 +171,7 @@ OPTION_GROUPS = {
     'mods': [('g_hud', False, ['staminabar', 'clock24', 'animalmarks', 'mailmark', 'tvmark', 'friendpage', 'birthdays']),
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
              ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'spritehire', 'spritespeed']),
-             ('g_daily', False, ['earlycabinet', 'bulkfood', 'doorreach', 'eggreach', 'randomnames'])],
+             ('g_daily', False, ['earlycabinet', 'bulkfood', 'bagstack', 'doorreach', 'eggreach', 'randomnames'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
                  for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
@@ -387,6 +388,11 @@ TEXT = {
                        'tiredness (F) with bars and numbers.'),
         'bulkfood': ('Buy food in bulk', 'At a shop shelf you choose how many to buy: one stays in your '
                      'hands, the rest go to the rucksack and then to the fridge.'),
+        'bagstack': ('Items pile up in the rucksack', 'Up to 99 of the same item in one place of the rucksack, as '
+                     'in the cabinet and the fridge. R2 puts what you hold on its pile and takes them out one at a '
+                     'time; from the cabinet or the fridge a pile comes whole. Before turning this off, put the '
+                     'piles away in the cabinet or the fridge: without it, what leaves a pile of the rucksack '
+                     'through your hands counts as one.'),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
                        'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
@@ -509,6 +515,10 @@ TEXT = {
                        'cansaço (F) com barras e números.'),
         'bulkfood': ('Comprar comida em lote', 'Na prateleira da loja você escolhe quantas comprar: uma '
                      'fica na mão, o resto vai para a mochila e depois para a geladeira.'),
+        'bagstack': ('Itens empilham na mochila', 'Até 99 do mesmo item num lugar da mochila, como no armário '
+                     'e na geladeira. O R2 põe o que está na mão na pilha e tira um de cada vez; do armário ou da '
+                     'geladeira a pilha vem inteira. Antes de desligar, guarde as pilhas no armário ou na '
+                     'geladeira: sem a opção, o que sai de uma pilha da mochila pela mão conta como um só.'),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
                        'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
@@ -635,6 +645,11 @@ TEXT = {
                        'cansancio (F) con barras y números.'),
         'bulkfood': ('Comprar comida por lotes', 'En el estante de la tienda eliges cuántas comprar: una '
                      'queda en tus manos, el resto va a la mochila y luego a la nevera.'),
+        'bagstack': ('Objetos apilados en la mochila', 'Hasta 99 del mismo objeto en un hueco de la mochila, '
+                     'como en el armario y la nevera. R2 pone lo que llevas en la mano en su pila y saca uno cada '
+                     'vez; del armario o la nevera la pila viene entera. Antes de desactivarlo, guarda las pilas '
+                     'en el armario o la nevera: sin la opción, lo que sale de una pila de la mochila por tus '
+                     'manos cuenta como uno.'),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
                        'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
