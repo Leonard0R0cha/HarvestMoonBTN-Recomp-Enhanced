@@ -81,6 +81,9 @@ static char bind_pad[14][128] = {
 };
 /* fast-forward (held), not a PS button: key_fastforward / pad_fastforward, the last entry below */
 static char ff_keys[128] = "Tab", ff_pad[128] = "leftstick";
+/* the screenshot key(s), key_screenshot: F12 is also Steam's overlay screenshot key, which keeps it */
+static char shot_keys[128] = "F12";
+static SDL_Scancode shot_codes[MAX_BIND];
 static SDL_Scancode key_codes[15][MAX_BIND];
 static int pad_codes[15][MAX_BIND];     /* SDL_GameControllerButton, or 1000+axis for triggers */
 static int stick_as_dpad = 1;
@@ -92,6 +95,7 @@ bool platform_set_binding(const char *key, const char *val) {
     if (!strcmp(key, "rumble")) { rumble = atoi(val); return true; }
     if (!is_key && !is_pad) return false;
     if (!strcmp(key + 4, "fastforward")) { snprintf(is_key ? ff_keys : ff_pad, 128, "%s", val); return true; }
+    if (is_key && !strcmp(key + 4, "screenshot")) { snprintf(shot_keys, sizeof shot_keys, "%s", val); return true; }
     for (int i = 0; i < 14; i++) {
         if (!strcmp(key + 4, ps_buttons[i].name)) {
             snprintf(is_key ? bind_keys[i] : bind_pad[i], 128, "%s", val);
@@ -112,7 +116,25 @@ void platform_first_binding(int pad, int i, char *out, size_t n) {
     out[k] = 0;
 }
 
+static int shot_key(SDL_Scancode s) {
+    for (int k = 0; k < MAX_BIND; k++)
+        if (shot_codes[k] != SDL_SCANCODE_UNKNOWN && shot_codes[k] == s) return 1;
+    return 0;
+}
+
 static void resolve_bindings(void) {
+    {
+        char buf[128], *save = NULL;
+        int n = 0;
+        snprintf(buf, sizeof buf, "%s", shot_keys);
+        for (int k = 0; k < MAX_BIND; k++) shot_codes[k] = SDL_SCANCODE_UNKNOWN;
+        for (char *t = strtok_r(buf, ",", &save); t && n < MAX_BIND; t = strtok_r(NULL, ",", &save)) {
+            while (*t == ' ') t++;
+            SDL_Scancode sc = SDL_GetScancodeFromName(t);
+            if (sc == SDL_SCANCODE_UNKNOWN) LOGW("unknown key name '%s' for screenshot", t);
+            else shot_codes[n++] = sc;
+        }
+    }
     for (int i = 0; i < 15; i++) {
         for (int k = 0; k < MAX_BIND; k++) { key_codes[i][k] = SDL_SCANCODE_UNKNOWN; pad_codes[i][k] = -1; }
         char buf[128], *save = NULL;
@@ -411,9 +433,9 @@ static uint16_t script_pad(int frame, int p2) {
 }
 
 /* ------------------------------------------------------------------ screenshots */
-static void write_bmp(const char *path, const uint32_t *px, int w, int h) {
+static int write_bmp(const char *path, const uint32_t *px, int w, int h) {
     FILE *f = fopen(path, "wb");
-    if (!f) return;
+    if (!f) return 0;
     uint32_t rowb = (uint32_t)w * 3, pad = (4 - rowb % 4) % 4, img = (rowb + pad) * (uint32_t)h;
     uint8_t hdr[54] = { 'B', 'M' };
     uint32_t fsz = 54 + img;
@@ -436,7 +458,7 @@ static void write_bmp(const char *path, const uint32_t *px, int w, int h) {
         }
         fwrite(row, 1, rowb + pad, f);
     }
-    fclose(f);
+    return fclose(f) == 0;
 }
 
 /* A widescreen picture as it is shown: widened by 1 / squeeze, linear between columns. */
@@ -470,9 +492,23 @@ static void save_screenshot_as(const char *name, const uint32_t *px, int w, int 
     mkdir(g_cfg.screenshot_dir, 0755);
 #endif
     snprintf(path, sizeof path, "%s/%s_%06llu.bmp", g_cfg.screenshot_dir, name, (unsigned long long)frame);
-    write_bmp(path, wpx ? wpx : px, w, h);
+    int ok = write_bmp(path, wpx ? wpx : px, w, h);
+    if (!ok) {      /* the game folder read-only: the per-user folder's, from now on */
+        char d[1100];
+        config_user_dir(d, sizeof d);
+        snprintf(g_cfg.screenshot_dir, sizeof g_cfg.screenshot_dir, "%s/screenshots", d);
+#ifdef _WIN32
+        _mkdir(g_cfg.screenshot_dir);
+#else
+        mkdir(g_cfg.screenshot_dir, 0755);
+#endif
+        LOGW("screenshot: can't write %s; using %s", path, g_cfg.screenshot_dir);
+        snprintf(path, sizeof path, "%s/%s_%06llu.bmp", g_cfg.screenshot_dir, name, (unsigned long long)frame);
+        ok = write_bmp(path, wpx ? wpx : px, w, h);
+    }
     free(wpx);
-    LOGI("screenshot %s (%dx%d)", path, w, h);
+    if (ok) LOGI("screenshot %s (%dx%d)", path, w, h);
+    else LOGE("screenshot: can't write %s", path);
 }
 
 /* HD images (gpu.h g_hd_images): the pieces of the HD rectangles in the picture shown, from the
@@ -1520,7 +1556,7 @@ static int overlay_takes(const SDL_Event *e) {
     switch (e->type) {
     case SDL_KEYDOWN: case SDL_KEYUP: {
         SDL_Scancode s = e->key.keysym.scancode;
-        return !(s == SDL_SCANCODE_F6 || s == SDL_SCANCODE_F11 || s == SDL_SCANCODE_F12 ||
+        return !(s == SDL_SCANCODE_F6 || s == SDL_SCANCODE_F11 || shot_key(s) ||
                  (s == SDL_SCANCODE_RETURN && (e->key.keysym.mod & KMOD_ALT)));
     }
     case SDL_TEXTINPUT: case SDL_MOUSEMOTION: case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
@@ -1618,7 +1654,7 @@ void platform_frame(void) {
                     }
                     fullscreen = !fullscreen;
                     SDL_SetWindowFullscreen(win, fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                } else if (ev.key.keysym.scancode == SDL_SCANCODE_F12) {
+                } else if (shot_key(ev.key.keysym.scancode)) {
                     shot_request = 1;
                 } else if (ev.key.keysym.scancode >= SDL_SCANCODE_F1 && !netplay_active() &&   /* co-op: same card on both sides */
                            ev.key.keysym.scancode < SDL_SCANCODE_F1 + CARD_BANKS) {

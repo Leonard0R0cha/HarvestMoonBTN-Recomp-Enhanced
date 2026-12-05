@@ -61,7 +61,8 @@ CONTROLS
   Select         Right Shift / Backspace  Back (View)
 
   F11 or Alt+Enter   toggle fullscreen         Esc   leave fullscreen
-  F12                screenshot (screenshots folder)
+  F12                screenshot (screenshots folder; another key in the launcher's Keyboard page,
+                     e.g. when Steam's overlay keeps F12)
   F5                 cheats window, changes apply at once
   F6                 CRT filter: off, scanlines, CRT
   F7                 overlay: the CRT filter's settings, with sliders (seen at once); Save keeps

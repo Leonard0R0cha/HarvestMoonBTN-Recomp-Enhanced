@@ -277,7 +277,7 @@ ways:
 | Key | |
 |---|---|
 | F11 or Alt+Enter | toggle fullscreen (Esc leaves fullscreen) |
-| F12 | screenshot (saved in `screenshots/`) |
+| F12 | screenshot (saved in `screenshots/`; another key: `key_screenshot`, the launcher's Keyboard page; Steam's overlay keeps F12) |
 | F5 | cheats window, changes apply at once (not in online co-op) |
 | F6 | CRT filter: off, scanlines, CRT (needs Vulkan, also with the CPU renderer) |
 | F7 | overlay: the CRT filter's settings, changes shown at once, and the jukebox (the farm's music of any season or of a rainy day, from the next time you come to the farm; not in online co-op); the game paused, or running behind it with "Pause the game" off (always in online co-op); hold Tab or L2 to hide it; F7 or Esc closes it |
