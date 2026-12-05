@@ -238,6 +238,23 @@ static int bin_near(CPU *c, uint32_t p, int32_t x, int32_t y, int32_t z, int32_t
     return poly && (MEM_R8(poly) & 0x80u) && (int32_t)MEM_R32(p + 4u) - y <= above;
 }
 
+/* a shipping bin's top at x, z (shipopen, shipbin.c: the point the X looks at) */
+int ship_bin_at(CPU *c, int32_t x, int32_t y, int32_t z) {
+    uint32_t regs[32], hi = c->hi, lo = c->lo;
+    memcpy(regs, c->r, sizeof regs);
+    uint32_t gp = regs[28], poly = MEM_R32(gp + BIN_POLY);
+    uint32_t scale = g_cycle_scale;
+    g_cycle_scale = 0;                                      /* no game time (the console never did it) */
+    c->r[29] = regs[29] - 0x80u;
+    int found = bin_near(c, regs[29] - 0x40u, x, y, z, 0x7FFFFFF);
+    g_cycle_scale = scale;
+    MEM_W32(gp + BIN_POLY, poly);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+    return found;
+}
+
 int ship_reach(CPU *c) {
     if (!g_cfg.shipreach) return 0;
     uint32_t s = c->r[4];
