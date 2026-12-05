@@ -278,8 +278,11 @@ static bool culled(const Vertex &a, const Vertex &b, const Vertex &c)
 /* Texture packs: the image a replaced sprite samples instead of its texels (the renderer's HD
  * texture path), made at the output scale over its texel box u_lo..v_hi (widened to whole VRAM
  * halfwords), the pack's pixels picked as gpu.c does (rep_at). Kept for later frames. */
-static std::map<std::tuple<uint64_t, unsigned, unsigned, unsigned, unsigned, float, float, float, float>, ImageHandle>
-    rep_images;
+typedef std::tuple<uint64_t, unsigned, unsigned, unsigned, unsigned, float, float, float, float> RepKey;
+static std::map<RepKey, ImageHandle> rep_images;
+/* a scrolled texture's (VkRep vh): its pixels as made (row 0 first), and the turn its image has */
+static std::map<RepKey, std::vector<uint32_t>> rot_px;
+static std::map<RepKey, unsigned> rot_rows;
 
 /* image pixel i (t: its 15-bit colour) as 0xBBGGRR: its own 8 bits with true colour (c8), else t's widened */
 static uint32_t rep_rgb8(const VkRep *r, int i, uint32_t t)
@@ -307,66 +310,91 @@ static void rep_override(const VkRep *r, unsigned u_lo, unsigned v_lo, unsigned 
 	auto key = std::make_tuple(r->key, ua, v_lo, nu, nv, r->u0, r->v0, r->su, r->sv);
 	static unsigned pack;
 	if (pack != __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE))
-		pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE), rep_images.clear();
+		pack = __atomic_load_n(&g_texpack_gen, __ATOMIC_ACQUIRE), rep_images.clear(), rot_px.clear(), rot_rows.clear();
 	if (rep_images.size() > 1024 && !rep_images.count(key))
-		rep_images.clear();     // ponytail: dropped all at once; an LRU if packs get big
+		rep_images.clear(), rot_px.clear(), rot_rows.clear();     // ponytail: dropped all at once; an LRU if packs get big
 	ImageHandle &img = rep_images[key];
-	if (!img)
+	/* scrolled: the image turned by rot texel rows (sy pixel rows each), made again when the turn
+	 * changes from the pixels kept (one image a texture, not one a turn: the clouds have 128) */
+	const bool scrolled = r->d3 && r->vh > 0.0f;
+	const unsigned bh = scrolled ? unsigned(lrintf(r->vh)) : 0, b0 = unsigned(std::max(r->box[1] + int(lrintf(r->rb)), 0)) - v_lo;
+	const unsigned rows = scrolled && bh && b0 + bh <= nv ? unsigned(lrintf(r->rot)) % bh * sy : 0;
+	if (!img || (scrolled && rot_rows[key] != rows))
 	{
 		std::vector<uint32_t> px(size_t(W) * H);
-		/* smooth: an image bigger than this copy is averaged over each pixel's area (premultiplied), not
-		 * picked by its nearest pixel, so the copy keeps the image's detail and its edges stay soft */
-		const float fx = r->su / sx, fy = r->sv / sy;
-		const bool area = r->smooth && (fx > 1.0f || fy > 1.0f);
-		for (unsigned y = 0; y < H && area; y++)
+		std::vector<uint32_t> *kept = scrolled ? &rot_px[key] : nullptr;
+		if (kept && !kept->empty())
+			px = *kept;
+		else
 		{
-			float sy0 = (v_lo + float(y) / sy - r->v0) * r->sv;
-			int y0 = std::min(std::max(int(sy0), 0), r->h - 1), y1 = std::min(std::max(int(sy0 + fy), y0 + 1), r->h);
-			for (unsigned x = 0; x < W; x++)
+			/* smooth: an image bigger than this copy is averaged over each pixel's area (premultiplied), not
+			 * picked by its nearest pixel, so the copy keeps the image's detail and its edges stay soft */
+			const float fx = r->su / sx, fy = r->sv / sy;
+			const bool area = r->smooth && (fx > 1.0f || fy > 1.0f);
+			for (unsigned y = 0; y < H && area; y++)
 			{
-				float sx0 = (ua + float(x) / sx - r->u0) * r->su;
-				int x0 = std::min(std::max(int(sx0), 0), r->w - 1), x1 = std::min(std::max(int(sx0 + fx), x0 + 1), r->w);
-				uint32_t n = 0, sa = 0, sr = 0, sg = 0, sb = 0;
-				for (int iy = y0; iy < y1; iy++)
-					for (int ix = x0; ix < x1; ix++, n++)
+				float sy0 = (v_lo + float(y) / sy - r->v0) * r->sv;
+				int y0 = std::min(std::max(int(sy0), 0), r->h - 1), y1 = std::min(std::max(int(sy0 + fy), y0 + 1), r->h);
+				for (unsigned x = 0; x < W; x++)
+				{
+					float sx0 = (ua + float(x) / sx - r->u0) * r->su;
+					int x0 = std::min(std::max(int(sx0), 0), r->w - 1), x1 = std::min(std::max(int(sx0 + fx), x0 + 1), r->w);
+					uint32_t n = 0, sa = 0, sr = 0, sg = 0, sb = 0;
+					for (int iy = y0; iy < y1; iy++)
+						for (int ix = x0; ix < x1; ix++, n++)
+						{
+							uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix];
+							uint32_t al = r->a ? r->a[iy * r->w + ix] : t ? 255u : 0u;
+							uint32_t c = rep_rgb8(r, iy * r->w + ix, t);
+							sa += al;
+							sr += al * (c & 0xFFu), sg += al * ((c >> 8) & 0xFFu), sb += al * (c >> 16);
+						}
+					uint32_t al = (sa + n / 2) / n, c = 0;
+					if (al)     /* premultiplied: each colour the sum of colour x alpha over the pixels, / 255n */
 					{
-						uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix];
-						uint32_t al = r->a ? r->a[iy * r->w + ix] : t ? 255u : 0u;
-						uint32_t c = rep_rgb8(r, iy * r->w + ix, t);
-						sa += al;
-						sr += al * (c & 0xFFu), sg += al * ((c >> 8) & 0xFFu), sb += al * (c >> 16);
+						uint32_t d = 255u * n;
+						c = al << 24 | ((sb + d / 2) / d) << 16 | ((sg + d / 2) / d) << 8 | ((sr + d / 2) / d);
+						if (!(c & 0xFFFFFFu))
+							c |= 1;
 					}
-				uint32_t al = (sa + n / 2) / n, c = 0;
-				if (al)     /* premultiplied: each colour the sum of colour x alpha over the pixels, / 255n */
-				{
-					uint32_t d = 255u * n;
-					c = al << 24 | ((sb + d / 2) / d) << 16 | ((sg + d / 2) / d) << 8 | ((sr + d / 2) / d);
-					if (!(c & 0xFFFFFFu))
-						c |= 1;
+					px[size_t(y) * W + x] = c;
 				}
-				px[size_t(y) * W + x] = c;
 			}
-		}
-		for (unsigned y = 0; y < H && !area; y++)
-		{
-			int iy = std::min(std::max(int((v_lo + (y + 0.5f) / sy - r->v0) * r->sv), 0), r->h - 1);
-			for (unsigned x = 0; x < W; x++)
+			for (unsigned y = 0; y < H && !area; y++)
 			{
-				int ix = std::min(std::max(int((ua + (x + 0.5f) / sx - r->u0) * r->su), 0), r->w - 1);
-				uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix], c = 0;   /* 0: transparent */
-				uint32_t al = r->a ? r->a[iy * r->w + ix] : 255u;
-				if (t && al)
+				int iy = std::min(std::max(int((v_lo + (y + 0.5f) / sy - r->v0) * r->sv), 0), r->h - 1);
+				for (unsigned x = 0; x < W; x++)
 				{
-					uint32_t c8 = rep_rgb8(r, iy * r->w + ix, t), cr = c8 & 0xFFu, cg = (c8 >> 8) & 0xFFu, cb = c8 >> 16;
-					if (al < 255)   /* smooth edges: premultiplied, so filtering mixes with transparent */
-						cr = (cr * al + 127) / 255, cg = (cg * al + 127) / 255, cb = (cb * al + 127) / 255;
-					c = al << 24 | cb << 16 | cg << 8 | cr;
-					if (!(c & 0xFFFFFFu))
-						c |= 1;     /* opaque black is the HD path's "use the texels" mark */
+					int ix = std::min(std::max(int((ua + (x + 0.5f) / sx - r->u0) * r->su), 0), r->w - 1);
+					uint32_t t = r->a ? r->pc[iy * r->w + ix] : r->px[iy * r->w + ix], c = 0;   /* 0: transparent */
+					uint32_t al = r->a ? r->a[iy * r->w + ix] : 255u;
+					if (t && al)
+					{
+						uint32_t c8 = rep_rgb8(r, iy * r->w + ix, t), cr = c8 & 0xFFu, cg = (c8 >> 8) & 0xFFu, cb = c8 >> 16;
+						if (al < 255)   /* smooth edges: premultiplied, so filtering mixes with transparent */
+							cr = (cr * al + 127) / 255, cg = (cg * al + 127) / 255, cb = (cb * al + 127) / 255;
+						c = al << 24 | cb << 16 | cg << 8 | cr;
+						if (!(c & 0xFFFFFFu))
+							c |= 1;     /* opaque black is the HD path's "use the texels" mark */
+					}
+					px[size_t(y) * W + x] = c;
 				}
-				px[size_t(y) * W + x] = c;
 			}
+			if (kept)
+				*kept = px;
 		}
+		if (rows)
+		{
+			std::vector<uint32_t> turned(px.size());
+			for (unsigned y = 0; y < H; y++)     /* only the band's rows (the river's water: 31 of 32) */
+			{
+				const unsigned s = y >= b0 * sy && y < (b0 + bh) * sy ? b0 * sy + (y - b0 * sy + rows) % (bh * sy) : y;
+				memcpy(&turned[size_t(y) * W], &px[size_t(s) * W], W * sizeof(uint32_t));
+			}
+			px.swap(turned);
+		}
+		if (scrolled)
+			rot_rows[key] = rows;
 		/* with its mip levels: a sprite drawn narrower than its texels (the HUD squeezed in 21:9) samples
 		 * level 1 or more, and a missing level reads as transparent: the image vanished */
 		ImageInitialData init = { px.data(), 0, 0 };
