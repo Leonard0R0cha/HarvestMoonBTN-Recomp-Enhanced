@@ -95,6 +95,10 @@ void main()
 		if (valid) {
 			color = hd_color;
 			opacity = hd_color.a;
+			// HMBTN: cut at half alpha below (not blended): its colour, not premultiplied (a soft edge
+			// drawn opaque came out dark, an outline)
+			if ((vParam.z & 0x1000) == 0 && opacity > 0.0)
+				color.rgb /= opacity;
 		}
 	}
 

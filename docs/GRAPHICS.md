@@ -596,6 +596,15 @@ bit 15 from the texture's own texel under it: the shadows stay see-through, with
 Vulkan does the same in its shader (`primitive.frag`: the image's colour, the texel's alpha); before,
 it took the image's own alpha, so on a semi-transparent polygon every replaced pixel blended (the
 summit's far hills, whose see-through texels are only their top rows, came out dark and hazy).
+Except a 3D image with alpha of its own (any pixel neither opaque nor wholly see-through) on a
+polygon the game draws opaque or half mixed (blend mode 0): there that alpha alone decides, opaque
+where the image is (the hills' old ridge was see-through texel by texel, so a new ridge painted over
+it showed squares of sky). Where the game adds or subtracts (the clouds, whose black adds nothing)
+the texels' bit still decides. Where Vulkan cuts an image at half alpha instead of blending it, it
+draws the pixels' own colour, not the premultiplied one (a soft edge came out as a dark outline).
+
+A 3D image's seams are its own: the hills wrap round (u 127 is followed by u 0, and the game never
+shows the last texel column), so an image whose right edge doesn't run into its left shows a seam.
 
 **What it costs.** Measured in the recorded session at upscale 4 with every sprite replaced: the
 hashing takes about 0.05 ms per frame on the farm and 2 ms on the title screen (its pictures are two

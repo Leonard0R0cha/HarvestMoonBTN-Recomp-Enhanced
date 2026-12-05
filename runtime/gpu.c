@@ -610,6 +610,10 @@ static inline uint32_t rep_mix(uint32_t r, uint32_t t)
 {
     return r ? r | (t & 0x8000u) : 0;
 }
+/* (a 3D image with its own alpha, TexImage a, on a polygon the game half mixes in (blend 0) or draws
+ * opaque: that alpha alone blends it, not the texels' bits; the summit's far hills are see-through
+ * only along their old ridge, which showed as squares under a new one. Not where the game adds or
+ * subtracts: the clouds' black is what adds nothing) */
 
 /* True colour: the samplers below also give the image pixel's own colour in *c8 (TC8 | 0xBBGGRR,
  * TexImage c8) where the image has it; else they leave *c8 as it is (0: the texel's 5 bits) */
@@ -1278,7 +1282,7 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
         if (rep) {      /* the image pixels a target pixel covers: the larger of u's and v's steps */
             const float foot = fmaxf(fmaxf(fabsf(du - fu * dq), fabsf((float)pp->u[2] - fu * (float)pp->q[2])) * rep_su,
                                      fmaxf(fabsf(dv - fv * dq), fabsf((float)pp->v[2] - fv * (float)pp->q[2])) * rep_sv) * fr;
-            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al, &c8), tx);
+            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al, &c8), rep->a && c->blend <= 0 ? tx & 0x7FFFu : tx);
         }
         if (tx) {
             uint32_t rgb, lo = 0;
