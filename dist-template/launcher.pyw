@@ -1891,6 +1891,7 @@ def main():
         cv.bind('<Configure>', lambda e: cv.itemconfigure(win, width=e.width))
         cv.pack(side='left', fill='both', expand=True)
         sb.pack(side='right', fill='y')
+        hidden_pages.append((outer, cv, win, sb))
 
         def wheel(e):
             if inner.winfo_height() > cv.winfo_height():
@@ -1898,6 +1899,18 @@ def main():
         cv.bind('<Enter>', lambda e: root.bind_all('<MouseWheel>', wheel))
         cv.bind('<Leave>', lambda e: root.unbind_all('<MouseWheel>'))
         return outer, inner
+
+    hidden_pages = []
+
+    def size_hidden_pages(width):
+        """the pages not shown are as wide as they will be when shown (the holder's width but the scroll
+        bar's). Without that their canvas, never shown, is 1 pixel wide and a page is as wide as its text
+        asks, while the text breaks its lines at the page's width: on Linux some pages swung between two
+        widths for ever, and as Tk shows the window only once its layout settles, it never showed up"""
+        hidden_pages[:] = [p for p in hidden_pages if p[1].winfo_exists()]
+        for outer, cv, win, sb in hidden_pages:
+            if not outer.winfo_manager():
+                cv.itemconfigure(win, width=max(1, width - sb.winfo_reqwidth()))
 
     def card(parent, pad=16, wood=False):
         """a white box, or (wood) a wooden note like the site's"""
@@ -2691,6 +2704,7 @@ def main():
         side.configure(padx=px(4), pady=px(4))
         holder = tk.Frame(main_, bg=BG)
         holder.place(x=2 * m + sw, y=m + px(8), width=1, height=1)     # its size: resized()
+        holder.bind('<Configure>', lambda e: size_hidden_pages(e.width))
         pages, navs = {}, {}
         names = ('start', 'video', 'game', 'gamelang', 'mods', 'keyboard', 'controller', 'p2', 'coop', 'cheats')
         for name in names + (('build',) if SRC else ()):
