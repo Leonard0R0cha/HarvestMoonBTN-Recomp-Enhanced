@@ -795,6 +795,21 @@ uint32_t greenhouse_storm(uint32_t breaks) {
     return g_cfg.sturdygreenhouse && build_has(1) ? 0 : breaks;
 }
 
+/* No stray dog (nowilddog): at the day change (800CEE3C clears the marks) 800CFA48 rolls rand(10)
+ * outside winter with an animal out and, on 0, sets 0x00800000 in 80070D30: the stray dog (object
+ * 347, made by 800CE744) comes to the farm that night between 18:10 and 22:59 (800CE8D8 every
+ * frame, 800CF70C when the farm loads). The roll still happens (the same random numbers after it),
+ * but the mark stays off; and a save that already has it makes no dog either */
+uint32_t wild_dog_mark(uint32_t mark) {
+    return g_cfg.nowilddog ? 0 : mark;
+}
+
+int wild_dog_skip(CPU *c) {
+    if (!g_cfg.nowilddog || c->r[4] != 347) return 0;
+    c->r[2] = 0;                        /* no object made: the callers check for 0 */
+    return 1;
+}
+
 /* Bulk feed (bulkfood): the ranch's fodder and the poultry farm's chicken feed are bought through
  * 8011BAFC's "how many?" (the number window, a0 = 99 at 8011BC54); its caller (ra at sp+116) tells
  * which: 80114B2C the fodder (80070D3A), 801157E4 the chicken feed (80070D40). They are kept up to 999
