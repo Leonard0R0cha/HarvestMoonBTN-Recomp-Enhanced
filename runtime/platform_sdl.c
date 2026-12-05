@@ -88,6 +88,9 @@ static SDL_Scancode key_codes[15][MAX_BIND];
 static int pad_codes[15][MAX_BIND];     /* SDL_GameControllerButton, or 1000+axis for triggers */
 static int stick_as_dpad = 1;
 static int rumble = 1;
+/* Ctrl / Alt (each side) not bound to a game button: held, they keep the game's buttons as they were
+ * (Ctrl+1 is no L2) and make the save state keys, Ctrl+1..8 / Alt+1..8 */
+static int shortcut_mods;
 
 bool platform_set_binding(const char *key, const char *val) {
     int is_key = !strncmp(key, "key_", 4), is_pad = !strncmp(key, "pad_", 4);
@@ -123,6 +126,7 @@ static int shot_key(SDL_Scancode s) {
 }
 
 static void resolve_bindings(void) {
+    shortcut_mods = KMOD_CTRL | KMOD_ALT;
     {
         char buf[128], *save = NULL;
         int n = 0;
@@ -146,6 +150,10 @@ static void resolve_bindings(void) {
             SDL_Scancode sc = SDL_GetScancodeFromName(t);
             if (sc == SDL_SCANCODE_UNKNOWN) LOGW("unknown key name '%s' for %s", t, what);
             else key_codes[i][n++] = sc;
+            if (sc == SDL_SCANCODE_LCTRL) shortcut_mods &= ~KMOD_LCTRL;
+            if (sc == SDL_SCANCODE_RCTRL) shortcut_mods &= ~KMOD_RCTRL;
+            if (sc == SDL_SCANCODE_LALT) shortcut_mods &= ~KMOD_LALT;
+            if (sc == SDL_SCANCODE_RALT) shortcut_mods &= ~KMOD_RALT;
         }
         snprintf(buf, sizeof buf, "%s", i < 14 ? bind_pad[i] : ff_pad);
         n = 0;
@@ -1676,6 +1684,11 @@ void platform_frame(void) {
                     savestate_request(0, savestate_slot());     /* save state (savestate.c; slots in F7) */
                 } else if (ev.key.keysym.scancode == SDL_SCANCODE_F10) {
                     savestate_request(1, savestate_slot());
+                } else if (ev.key.keysym.scancode >= SDL_SCANCODE_1 && ev.key.keysym.scancode < SDL_SCANCODE_1 + SS_SLOTS &&
+                           !(ev.key.keysym.mod & KMOD_CTRL & shortcut_mods) != !(ev.key.keysym.mod & KMOD_ALT & shortcut_mods)) {
+                    /* Ctrl+N saves to slot N, Alt+N loads it (not both: AltGr is Ctrl+Alt); N is then F8 / F10's */
+                    savestate_set_slot(ev.key.keysym.scancode - SDL_SCANCODE_1);
+                    savestate_request((ev.key.keysym.mod & KMOD_ALT & shortcut_mods) != 0, savestate_slot());
                 } else if (ev.key.keysym.scancode == SDL_SCANCODE_R && (ev.key.keysym.mod & KMOD_CTRL)) {
                     pack_reload = 1;            /* done below, between pictures */
                 } else if (ev.key.keysym.scancode == SDL_SCANCODE_ESCAPE && fullscreen) {
@@ -1689,9 +1702,9 @@ void platform_frame(void) {
         uint16_t b = read_controllers();
         if (overlay_open()) b = 0;          /* the overlay has the player's controls */
         update_rumble();
-        static uint16_t mine;           /* Alt held: keeps the buttons as they were */
+        static uint16_t mine;           /* Ctrl / Alt held: keeps the buttons as they were */
         if (netplay_role() == 2) b |= p2_pad;   /* online guest: the numeric keypad and a 2nd controller are its too */
-        if (!(SDL_GetModState() & KMOD_ALT)) mine = b | script_buttons((int)frame);
+        if (!(SDL_GetModState() & shortcut_mods)) mine = b | script_buttons((int)frame);
         cheat_events((int)frame);
         jukebox_events((int)frame);
         g_p2_buttons = p2_pad | script_pad((int)frame, 1);   /* co-op with two farmers: the guest's buttons instead */

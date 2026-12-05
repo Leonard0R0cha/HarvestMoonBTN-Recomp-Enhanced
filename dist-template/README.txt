@@ -68,6 +68,8 @@ CONTROLS
   F7                 overlay: the CRT filter's settings, with sliders (seen at once); Save keeps
                      them. The game pauses, or runs behind it with "Pause the game" off. Hold Tab
                      or L2 to hide it. Mouse, arrows + Space, or a controller (A). Esc closes
+  F8 / F10           save state: save to / load from the chosen slot (in F7)
+  Ctrl+1-8 / Alt+1-8 save to / load from save state slot 1-8 (F8 / F10 then use it)
   F9                 60 fps camera on / off, to compare
   Ctrl+R             read the texture packs again (images edited or added are shown at once)
   Tab / L3 (hold)    fast-forward (can be disabled)
