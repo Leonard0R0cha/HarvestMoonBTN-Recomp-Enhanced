@@ -389,12 +389,6 @@ static int wall_z(int z, int k) {
 
 /* the vertex numbers of a polygon at p (in place), each vertex moved dz (or, wall > 0, to the
  * wall's copy number wall) */
-static int move_prim_to(uint32_t p, uint32_t vtab, int dz, int wall);
-
-static int move_prim(uint32_t p, uint32_t vtab, int dz) {
-    return move_prim_to(p, vtab, dz, 0);
-}
-
 static int move_prim_to(uint32_t p, uint32_t vtab, int dz, int wall) {
     Prim q;
     read_prim(p, vtab, &q);
