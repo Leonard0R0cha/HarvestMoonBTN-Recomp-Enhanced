@@ -124,6 +124,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'runthrough', 'bool'),
     ('mods', 'behaviour', 'bellherd', 'bool'),
     ('mods', 'behaviour', 'doorreach', 'bool'),
+    ('mods', 'behaviour', 'eggreach', 'bool'),
     ('mods', 'behaviour', 'animalmarks', 'bool'),
     ('mods', 'behaviour', 'mailmark', 'bool'),
     ('mods', 'behaviour', 'tvmark', 'bool'),
@@ -168,7 +169,7 @@ OPTION_GROUPS = {
     'mods': [('g_hud', False, ['staminabar', 'clock24', 'animalmarks', 'mailmark', 'tvmark', 'friendpage', 'birthdays']),
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
              ('g_animals', False, ['bellherd', 'runthrough', 'spritehire', 'spritespeed']),
-             ('g_daily', False, ['earlycabinet', 'bulkfood', 'doorreach', 'randomnames'])],
+             ('g_daily', False, ['earlycabinet', 'bulkfood', 'doorreach', 'eggreach', 'randomnames'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys]) for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
                   + [('g_pad', False, ['stick_as_dpad', 'rumble'])],
@@ -392,6 +393,7 @@ TEXT = {
         'biggreenhouse': ('Bigger greenhouse', 'The greenhouse is 12 rows deeper: 7 x 19 fields instead of 7 x 7. With the building order on, Gotz builds it after the storm-proof one: 30000G and 500 lumber.'),
         'buildorder': ('Pick the building order', 'Gotz asks which extension to build next (hen house, kitchen, barn, bigger house, greenhouse) instead of the fixed order; each keeps its own price and lumber.'),
         'runthrough': ('Run through animals', 'Running goes through the cows, the sheep and the horse; walking still pushes them.'),
+        'eggreach': ('Eggs picked up from wider', 'The eggs the hens lay on the floor are picked up with X from a wider spot around them: you do not need to stand exactly in line with the egg.'),
         'doorreach': ('Doors from wider', 'The doors you open with X (your house, the barn, the hen house, the shops in town) work from '
                       'a wider spot in front of them: you do not need to stand just before the middle of the door. '
                       'Off: only from the narrow original spot.'),
@@ -512,6 +514,7 @@ TEXT = {
         'biggreenhouse': ('Estufa maior', 'A estufa fica 12 fileiras mais funda: 7 x 19 canteiros em vez de 7 x 7. Com a ordem das ampliações ligada, o Gotz amplia depois da resistente: 30000G e 500 de madeira.'),
         'buildorder': ('Escolher a ordem das ampliações', 'O Gotz pergunta qual ampliação construir (galinheiro, cozinha, estábulo, casa maior, estufa) em vez da ordem fixa; cada uma com seu preço e sua madeira.'),
         'runthrough': ('Correr atravessa os animais', 'Correndo você passa pelas vacas, ovelhas e pelo cavalo; andando continua empurrando.'),
+        'eggreach': ('Ovos com alcance maior', 'Os ovos que as galinhas botam no chão são pegos com X de um trecho mais largo em volta deles: não precisa ficar bem alinhado com o ovo.'),
         'doorreach': ('Portas com alcance maior', 'As portas que se abrem com X (a sua casa, o celeiro, o galinheiro, as lojas da cidade) '
                       'funcionam de um trecho mais largo na frente delas: não precisa ficar bem no meio da porta. '
                       'Desligado: só do ponto estreito do jogo original.'),
@@ -636,6 +639,7 @@ TEXT = {
         'biggreenhouse': ('Invernadero más grande', 'El invernadero tiene 12 filas más de fondo: 7 x 19 parcelas en vez de 7 x 7. Con el orden de ampliaciones activo, Gotz lo amplía después del resistente: 30000G y 500 de madera.'),
         'buildorder': ('Elegir el orden de las ampliaciones', 'Gotz pregunta qué ampliación construir (gallinero, cocina, establo, casa más grande, invernadero) en vez del orden fijo; cada una con su precio y su madera.'),
         'runthrough': ('Correr atraviesa los animales', 'Corriendo pasas a través de las vacas, las ovejas y el caballo; caminando sigues empujándolos.'),
+        'eggreach': ('Huevos con más alcance', 'Los huevos que las gallinas ponen en el suelo se recogen con X desde un tramo más ancho a su alrededor: no hace falta quedarse justo alineado con el huevo.'),
         'doorreach': ('Puertas con más alcance', 'Las puertas que se abren con X (tu casa, el establo, el gallinero, las tiendas del pueblo) '
                       'funcionan desde un tramo más ancho frente a ellas: no hace falta quedarse justo en el medio de la puerta. '
                       'Desactivado: solo desde el punto estrecho del juego original.'),

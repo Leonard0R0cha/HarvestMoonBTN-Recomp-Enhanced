@@ -545,6 +545,11 @@ MODULE_SITE_HOOKS = {
                 # branches that join at 800CB1CC) and the field's answer for a crop (runtime/fixes.c)
                 0x800CB1CC: 'R[10] = crop_walk_mask(c, R[10], R[18], R[16], R[29]);',
                 0x800BE818: 'R[2] = crop_walk_solid(c, R[2], R[17], R[3], R[9]);',
+                # eggs picked up from wider: the floor item's half size in x / z (800BE94C, s0
+                # just loaded) while the X look-ahead asks, ended after its query (runtime/fixes.c)
+                0x800BE9CC: 'R[16] = egg_reach(R[16], R[17]);',
+                0x800BEA04: 'R[16] = egg_reach(R[16], R[17]);',
+                0x800CB1FC: 'x_look_end();',
                 # a Harvest Sprite at work heads straight for its bed: the walk of the characters
                 # (800D12B8) has just picked a way (800D196C, back at 800D1744: v0 the way, s2 the
                 # walker, s3 the ways free, s5 the speed; runtime/sprites.c)
