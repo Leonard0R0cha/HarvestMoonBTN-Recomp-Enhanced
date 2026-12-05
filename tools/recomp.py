@@ -773,6 +773,10 @@ MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x
 # of the branch after the rand(10) of 800CFA48) and the dog itself (object 347, 800CE744)
 MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
+# The egg's quality on its picture (eggmarks, runtime/marks.c; site hooks run after their
+# instruction): a place of the storage menus right after its picture (800F8974) and one of the
+# rucksack's window (800FB5B0)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800F8974: 'egg_mark_menu(c);', 0x800FB5B0: 'egg_mark_window(c);'})
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
 MODULE_TEXT_HOOKS = {'saveload': (0x8001AC10, 'R[6] = memcard_text(R[6]);')}
 
