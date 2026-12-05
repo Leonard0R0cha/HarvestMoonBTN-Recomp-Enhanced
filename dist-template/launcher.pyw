@@ -388,7 +388,7 @@ TEXT = {
                      'hands, the rest go to the rucksack and then to the fridge.'),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
-                       'job or renew the contract of all of them (left or right picks 1 week or 30 days). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
+                       'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
         'spritespeed': ("Sprites' work speed", "How many times as fast the hired sprites walk and work: 1 = the game's own pace, 3 = the usual of this option, up to 6."),
         'sturdygreenhouse': ('Storm-proof greenhouse', 'Typhoons and blizzards no longer break the greenhouse. With the building order on, Gotz builds it: 10000G and 700 lumber.'),
         'biggreenhouse': ('Bigger greenhouse', 'The greenhouse is 12 rows deeper: 7 x 19 fields instead of 7 x 7. With the building order on, Gotz builds it after the storm-proof one: 30000G and 500 lumber.'),
@@ -509,7 +509,7 @@ TEXT = {
                      'fica na mão, o resto vai para a mochila e depois para a geladeira.'),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
-                       'trocar o trabalho dele ou renovar o contrato de todos (esquerda ou direita escolhe 1 semana ou 30 dias). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
+                       'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
         'spritespeed': ('Velocidade dos duendes', 'Quantas vezes mais rápido os duendes contratados andam e trabalham: 1 = o ritmo do jogo, 3 = o normal desta opção, até 6.'),
         'sturdygreenhouse': ('Estufa resistente', 'Tufões e nevascas não quebram mais a estufa. Com a ordem das ampliações ligada, o Gotz constrói: 10000G e 700 de madeira.'),
         'biggreenhouse': ('Estufa maior', 'A estufa fica 12 fileiras mais funda: 7 x 19 canteiros em vez de 7 x 7. Com a ordem das ampliações ligada, o Gotz amplia depois da resistente: 30000G e 500 de madeira.'),
@@ -634,7 +634,7 @@ TEXT = {
                      'queda en tus manos, el resto va a la mochila y luego a la nevera.'),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
-                       'para cambiar su trabajo o renovar el contrato de todos (izquierda o derecha elige 1 semana o 30 días). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
+                       'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
         'spritespeed': ('Velocidad de los duendes', 'Cuántas veces más rápido caminan y trabajan los duendes contratados: 1 = el ritmo del juego, 3 = lo normal de esta opción, hasta 6.'),
         'sturdygreenhouse': ('Invernadero resistente', 'Los tifones y las ventiscas ya no rompen el invernadero. Con el orden de ampliaciones activo, Gotz lo construye: 10000G y 700 de madera.'),
         'biggreenhouse': ('Invernadero más grande', 'El invernadero tiene 12 filas más de fondo: 7 x 19 parcelas en vez de 7 x 7. Con el orden de ampliaciones activo, Gotz lo amplía después del resistente: 30000G y 500 de madera.'),
