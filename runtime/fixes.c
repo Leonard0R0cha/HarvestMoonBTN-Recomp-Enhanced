@@ -809,11 +809,101 @@ uint32_t bulk_food_pay(CPU *c, uint32_t minus_price) {
     return minus_price;
 }
 
+/* Bulk food at the winery (bulkfood): shop 19 (frame 80119AF0, state 8012D524 / next 8012D528; 1
+ * waits for the text, then the next; 2 the question and the menu again; 4 puts one in the hands).
+ * The menu's wine / grape juice, once the money for one is there (80119C98), is paid at 80119D00
+ * (800F2354, a0 = minus the price; 0 does nothing) and thanked (text 180, then 1 -> 4). For food
+ * that more of fit, nothing is paid there, the text is "how many?" and 1 goes on to state 16: the
+ * number window, then all of them paid, the rest put away, the thanks and 4 as before */
+static int wine_item, wine_shown;
+
+static uint32_t wine_pay(CPU *c, uint32_t minus_price) {
+    int price = -(int32_t)minus_price;
+    bulk_on = 0;
+    if (!g_cfg.bulkfood || price <= 0 || !is_food((int16_t)wine_item)
+        || bulk_room(c, (int16_t)wine_item, 0) < 1)
+        return minus_price;
+    bulk_on = 2;
+    bulk_item = (int16_t)wine_item;
+    bulk_price = price;
+    wine_shown = (int32_t)MEM_R32(SHOP_SHOWN);
+    MEM_W32(NUMBER_BOX, 0);
+    MEM_W16(NUMBER_BOX + 8, 1);
+    MEM_W16(NUMBER_BOX + 10, (uint16_t)price);
+    MEM_W32(NUMBER_BOX + 4, MEM_R32(0x80054BC0u) + 0x8005181Au);
+    return 0;
+}
+
+static int wine_state(CPU *c) {
+    uint32_t state = MEM_R32(SHOP_STATE);
+    if (state == 0) bulk_on = 0;
+    if (bulk_on != 2 || state != STATE_NUMBER) return 0;
+    MEM_W32(SHOP_SHOWN, 1);
+    int most = bulk_room(c, bulk_item, 0) + 1;
+    if (most > 99) most = 99;
+    uint32_t r = game_call(c, NUMBER_PICK, (uint32_t)most, NUMBER_BOX + 8, 0, 0);
+    if (r != 1 && r != 3) return 1;
+    MEM_W32(SHOP_SHOWN, (uint32_t)wine_shown);
+    game_call(c, TEXT_CLOSE, 0, 0, 0, 0);
+    bulk_on = 0;
+    if (r == 3) {                       /* cancelled: the menu again */
+        shop_go(2, 0);
+        return 1;
+    }
+    int n = (int16_t)MEM_R16(NUMBER_BOX + 8);
+    if (n < 1) n = 1;
+    if ((int32_t)MEM_R32(MONEY) < n * bulk_price) {
+        game_call(c, SET_TEXT, 2, TEXT_NO_MONEY, 0, 0);
+        shop_go(1, 2);
+        return 1;
+    }
+    game_call(c, 0x800F2354u, (uint32_t)(-(n * bulk_price)), 1, 0, 0);
+    if (n > 1) bulk_room(c, bulk_item, n - 1);
+    MEM_W16(NUMBER_BOX + 8, 1);
+    game_call(c, SET_TEXT, 2, 180, 0, 0);
+    shop_go(1, 4);                      /* 4: one in the hands */
+    return 1;
+}
+
+void bulk_wine_item(uint32_t item) { wine_item = (int16_t)item; }
+
+uint32_t bulk_wine_pay(CPU *c, uint32_t minus_price) {
+    BULK_KEEP;
+    minus_price = wine_pay(c, minus_price);
+    BULK_BACK;
+    return minus_price;
+}
+
+uint32_t bulk_wine_text(uint32_t text) { return bulk_on == 2 ? TEXT_HOW_MANY : text; }
+uint32_t bulk_wine_next(uint32_t next) { return bulk_on == 2 ? STATE_NUMBER : next; }
+
+int bulk_wine_state(CPU *c) {
+    BULK_KEEP;
+    int r = wine_state(c);
+    BULK_BACK;
+    return r;
+}
+
 /* Storm-proof greenhouse (sturdygreenhouse): on a typhoon / blizzard night (800DE254, weather
  * 8007AD00 = 3 or 4) 800C05F8 breaks a built greenhouse (80070D0C) when a roll of 100 is under 31:
  * the roll still happens (the same random numbers after it), but it never breaks */
 uint32_t greenhouse_storm(uint32_t breaks) {
     return g_cfg.sturdygreenhouse && build_has(1) ? 0 : breaks;
+}
+
+/* No stray dog (nowilddog): at the day change (800CEE3C clears the marks) 800CFA48 rolls rand(10)
+ * outside winter with an animal out and, on 0, sets 0x00800000 in 80070D30: the stray dog (object
+ * 347, made by 800CE744) comes to the farm that night between 18:10 and 22:59 (800CE8D8 every
+ * frame, 800CF70C when the farm loads). The roll still happens (the same random numbers after it),
+ * but the mark stays off; and a save that already has it makes no dog either */
+uint32_t wild_dog_mark(uint32_t mark) {
+    return g_cfg.nowilddog ? 0 : mark;
+}
+
+int wild_dog_skip(CPU *c) {
+    if (!g_cfg.nowilddog || c->r[4] != 347) return 0;
+    c->r[2] = 0;                        /* no object made: the callers check for 0 */
+    return 1;
 }
 
 /* Bulk feed (bulkfood): the ranch's fodder and the poultry farm's chicken feed are bought through

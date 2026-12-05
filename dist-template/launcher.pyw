@@ -122,6 +122,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'biggreenhouse', 'bool'),
     ('mods', 'behaviour', 'buildorder', 'bool'),
     ('mods', 'behaviour', 'runthrough', 'bool'),
+    ('mods', 'behaviour', 'nowilddog', 'bool'),
     ('mods', 'behaviour', 'bellherd', 'bool'),
     ('mods', 'behaviour', 'doorreach', 'bool'),
     ('mods', 'behaviour', 'eggreach', 'bool'),
@@ -132,7 +133,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'randomnames', 'bool'),
     ('mods', 'behaviour', 'friendpage', 'bool'),
     ('mods', 'behaviour', 'birthdays', 'bool'),
-] + [('keyboard', 'keyboard', 'key_' + b, 'key') for b in BUTTONS + ['fastforward']] \
+] + [('keyboard', 'keyboard', 'key_' + b, 'key') for b in BUTTONS + ['fastforward', 'screenshot']] \
   + [('controller', 'controller', 'pad_' + b, 'pad') for b in BUTTONS + ['fastforward']] \
   + [('controller', 'controller', 'stick_as_dpad', 'bool'), ('controller', 'controller', 'rumble', 'bool:1')] \
   + [('coop', 'netplay', 'coop_address', 'text'), ('coop', 'netplay', 'coop_port', 'text'),
@@ -168,9 +169,10 @@ OPTION_GROUPS = {
              ('g_extras', False, ['emptybag', 'record'])],
     'mods': [('g_hud', False, ['staminabar', 'clock24', 'animalmarks', 'mailmark', 'tvmark', 'friendpage', 'birthdays']),
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
-             ('g_animals', False, ['bellherd', 'runthrough', 'spritehire', 'spritespeed']),
+             ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'spritehire', 'spritespeed']),
              ('g_daily', False, ['earlycabinet', 'bulkfood', 'doorreach', 'eggreach', 'randomnames'])],
-    'keyboard': [('g_' + g, True, ['key_' + b for b in keys]) for g, keys in _PAD_GROUPS],
+    'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
+                 for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
                   + [('g_pad', False, ['stick_as_dpad', 'rumble'])],
     'cheats': [('g_money', False, ['cheat_money', 'cheat_bag', 'cheat_items', 'cheat_tools']),
@@ -387,11 +389,12 @@ TEXT = {
                      'hands, the rest go to the rucksack and then to the fridge.'),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
-                       'job or renew the contract of all of them (left or right picks 1 week or 30 days). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
+                       'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
         'spritespeed': ("Sprites' work speed", "How many times as fast the hired sprites walk and work: 1 = the game's own pace, 3 = the usual of this option, up to 6."),
         'sturdygreenhouse': ('Storm-proof greenhouse', 'Typhoons and blizzards no longer break the greenhouse. With the building order on, Gotz builds it: 10000G and 700 lumber.'),
         'biggreenhouse': ('Bigger greenhouse', 'The greenhouse is 12 rows deeper: 7 x 19 fields instead of 7 x 7. With the building order on, Gotz builds it after the storm-proof one: 30000G and 500 lumber.'),
         'buildorder': ('Pick the building order', 'Gotz asks which extension to build next (hen house, kitchen, barn, bigger house, greenhouse) instead of the fixed order; each keeps its own price and lumber.'),
+        'nowilddog': ('No stray dog', 'The stray dog never comes to the farm at night, so it cannot attack the animals left outside.'),
         'runthrough': ('Run through animals', 'Running goes through the cows, the sheep and the horse; walking still pushes them.'),
         'eggreach': ('Eggs picked up from wider', 'The eggs the hens lay on the floor are picked up with X from a wider spot around them: you do not need to stand exactly in line with the egg.'),
         'doorreach': ('Doors from wider', 'The doors you open with X (your house, the barn, the hen house, the shops in town) work from '
@@ -405,7 +408,7 @@ TEXT = {
         'mailmark': ('Letter over the mailbox', 'While a letter is waiting in the mailbox on your farm, a small envelope floats over it. It goes away once you read the letter.'),
         'tvmark': ('TV over the TV on Saturdays', 'On Saturdays, the day of TV Shopping (kitchen things), a small TV floats over the TV in your house. It goes away once you have seen the offer of the day, or when you already own everything it sells.'),
         'clock24': ('Clock in 24 hours', 'The clock shows the time of day in 24 hours, like 14:30 instead of PM 2:30. The Japanese version already is like this.'),
-        'friendpage': ('Town friendships page', 'One more page in the START menu (Left / Right): the 32 people of the town with their hearts (the bachelorettes in their heart colour); Up / Down pick one to see their portrait (the redrawn one with Redrawn portraits) and whether you talked to them and gave them a gift today.'),
+        'friendpage': ('Town friendships page', 'One more page in the START menu (Left / Right): the 32 people of the town with their hearts (the bachelorettes in their heart colour), and a speech bubble / a gift by whoever you talked to / gave a gift to today; Up / Down pick one to see their portrait (the redrawn one with Redrawn portraits), a tick if you talked to them and gave them a gift today, and their points (the love of a bachelorette, the friendship of the others: 25 a heart).'),
         'birthdays': ('Birthdays on the calendar', 'The calendar in your house marks with a heart the days someone in town (or a Harvest Sprite) has a birthday, and X on that day tells whose birthday it is.'),
         'randomnames': ('Random names', 'On the naming screen, Select fills in a random name for the farmer, the farm, the dog, the horse, the baby or the animal; press it again for another. Your own lists go in names.txt next to the game.'),
         'record': ('Record sessions', 'Keeps your button presses in the recordings folder, for bug reports.'),
@@ -508,11 +511,12 @@ TEXT = {
                      'fica na mão, o resto vai para a mochila e depois para a geladeira.'),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
-                       'trocar o trabalho dele ou renovar o contrato de todos (esquerda ou direita escolhe 1 semana ou 30 dias). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
+                       'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
         'spritespeed': ('Velocidade dos duendes', 'Quantas vezes mais rápido os duendes contratados andam e trabalham: 1 = o ritmo do jogo, 3 = o normal desta opção, até 6.'),
         'sturdygreenhouse': ('Estufa resistente', 'Tufões e nevascas não quebram mais a estufa. Com a ordem das ampliações ligada, o Gotz constrói: 10000G e 700 de madeira.'),
         'biggreenhouse': ('Estufa maior', 'A estufa fica 12 fileiras mais funda: 7 x 19 canteiros em vez de 7 x 7. Com a ordem das ampliações ligada, o Gotz amplia depois da resistente: 30000G e 500 de madeira.'),
         'buildorder': ('Escolher a ordem das ampliações', 'O Gotz pergunta qual ampliação construir (galinheiro, cozinha, estábulo, casa maior, estufa) em vez da ordem fixa; cada uma com seu preço e sua madeira.'),
+        'nowilddog': ('Sem cachorro selvagem', 'O cachorro selvagem nunca aparece na fazenda à noite, então não ataca os animais deixados do lado de fora.'),
         'runthrough': ('Correr atravessa os animais', 'Correndo você passa pelas vacas, ovelhas e pelo cavalo; andando continua empurrando.'),
         'eggreach': ('Ovos com alcance maior', 'Os ovos que as galinhas botam no chão são pegos com X de um trecho mais largo em volta deles: não precisa ficar bem alinhado com o ovo.'),
         'doorreach': ('Portas com alcance maior', 'As portas que se abrem com X (a sua casa, o celeiro, o galinheiro, as lojas da cidade) '
@@ -526,7 +530,7 @@ TEXT = {
         'mailmark': ('Cartinha na caixa de correio', 'Quando chega carta na caixa de correio da fazenda, aparece uma cartinha em cima dela. Some depois que você lê a carta.'),
         'tvmark': ('Aviso na TV aos sábados', 'Aos sábados, dia do TV Shopping (utensílios de cozinha), aparece uma televisãozinha em cima da TV da sua casa. Some depois que você vê a oferta do dia, ou quando já tem tudo o que ele vende.'),
         'clock24': ('Relógio de 24 horas', 'O relógio mostra a hora no formato 24 horas, como 14:30 em vez de PM 2:30. A versão em japonês já é assim.'),
-        'friendpage': ('Página de amizades da cidade', 'Mais uma página no menu START (Esquerda / Direita): os 32 moradores com os corações (as garotas na cor do coração delas); Cima / Baixo escolhem um para ver o retrato (o redesenhado, com Retratos redesenhados) e se você já conversou e deu presente hoje.'),
+        'friendpage': ('Página de amizades da cidade', 'Mais uma página no menu START (Esquerda / Direita): os 32 moradores com os corações (as garotas na cor do coração delas), e um balão / um presente ao lado de quem você conversou / deu presente hoje; Cima / Baixo escolhem um para ver o retrato (o redesenhado, com Retratos redesenhados), um certo se você já conversou e deu presente hoje, e os pontos (o amor das garotas, a amizade dos outros: 25 por coração).'),
         'birthdays': ('Aniversários no calendário', 'O calendário da sua casa marca com um coração os dias de aniversário dos moradores (e dos duendes), e o X no dia diz de quem é o aniversário.'),
         'randomnames': ('Nomes aleatórios', 'Na tela de nome, o Select sorteia um nome para o fazendeiro, a fazenda, o cachorro, o cavalo, o bebê ou o animal; aperte de novo para outro. Suas próprias listas vão no names.txt, na pasta do jogo.'),
         'record': ('Gravar sessões', 'Guarda os botões apertados na pasta recordings, para relatar bugs.'),
@@ -633,11 +637,12 @@ TEXT = {
                      'queda en tus manos, el resto va a la mochila y luego a la nevera.'),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
-                       'para cambiar su trabajo o renovar el contrato de todos (izquierda o derecha elige 1 semana o 30 días). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
+                       'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
         'spritespeed': ('Velocidad de los duendes', 'Cuántas veces más rápido caminan y trabajan los duendes contratados: 1 = el ritmo del juego, 3 = lo normal de esta opción, hasta 6.'),
         'sturdygreenhouse': ('Invernadero resistente', 'Los tifones y las ventiscas ya no rompen el invernadero. Con el orden de ampliaciones activo, Gotz lo construye: 10000G y 700 de madera.'),
         'biggreenhouse': ('Invernadero más grande', 'El invernadero tiene 12 filas más de fondo: 7 x 19 parcelas en vez de 7 x 7. Con el orden de ampliaciones activo, Gotz lo amplía después del resistente: 30000G y 500 de madera.'),
         'buildorder': ('Elegir el orden de las ampliaciones', 'Gotz pregunta qué ampliación construir (gallinero, cocina, establo, casa más grande, invernadero) en vez del orden fijo; cada una con su precio y su madera.'),
+        'nowilddog': ('Sin perro salvaje', 'El perro salvaje nunca aparece en la granja por la noche, así que no ataca a los animales que se quedan fuera.'),
         'runthrough': ('Correr atraviesa los animales', 'Corriendo pasas a través de las vacas, las ovejas y el caballo; caminando sigues empujándolos.'),
         'eggreach': ('Huevos con más alcance', 'Los huevos que las gallinas ponen en el suelo se recogen con X desde un tramo más ancho a su alrededor: no hace falta quedarse justo alineado con el huevo.'),
         'doorreach': ('Puertas con más alcance', 'Las puertas que se abren con X (tu casa, el establo, el gallinero, las tiendas del pueblo) '
@@ -651,7 +656,7 @@ TEXT = {
         'mailmark': ('Carta sobre el buzón', 'Cuando llega una carta al buzón de tu granja, aparece un sobre pequeño encima. Se va al leer la carta.'),
         'tvmark': ('Aviso en la tele los sábados', 'Los sábados, el día de la Teletienda (utensilios de cocina), aparece una tele pequeña encima de la tele de tu casa. Se va al ver la oferta del día, o cuando ya tienes todo lo que vende.'),
         'clock24': ('Reloj de 24 horas', 'El reloj muestra la hora en formato de 24 horas, como 14:30 en vez de PM 2:30. La versión en japonés ya es así.'),
-        'friendpage': ('Página de amistades del pueblo', 'Una página más en el menú START (Izquierda / Derecha): las 32 personas del pueblo con sus corazones (las chicas en el color de su corazón); Arriba / Abajo eligen una para ver su retrato (el redibujado, con Retratos redibujados) y si ya hablaste con ella y le diste un regalo hoy.'),
+        'friendpage': ('Página de amistades del pueblo', 'Una página más en el menú START (Izquierda / Derecha): las 32 personas del pueblo con sus corazones (las chicas en el color de su corazón), y un globo / un regalo junto a quien hablaste / diste un regalo hoy; Arriba / Abajo eligen una para ver su retrato (el redibujado, con Retratos redibujados), una marca si ya hablaste con ella y le diste un regalo hoy, y sus puntos (el amor de las chicas, la amistad de los demás: 25 por corazón).'),
         'birthdays': ('Cumpleaños en el calendario', 'El calendario de tu casa marca con un corazón los días de cumpleaños de la gente del pueblo (y de los duendes), y X en ese día dice de quién es el cumpleaños.'),
         'randomnames': ('Nombres al azar', 'En la pantalla de nombre, Select elige un nombre al azar para el granjero, la granja, el perro, el caballo, el bebé o el animal; púlsalo otra vez para otro. Tus propias listas van en names.txt, junto al juego.'),
         'record': ('Grabar sesiones', 'Guarda los botones pulsados en la carpeta recordings, para reportar '
@@ -687,13 +692,16 @@ TEXT = {
 BUTTON_NAMES = {
     'en': {'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'cross': 'Cross (X)',
            'circle': 'Circle (O)', 'square': 'Square', 'triangle': 'Triangle', 'l1': 'L1', 'r1': 'R1',
-           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Fast-forward (hold)'},
+           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Fast-forward (hold)',
+           'screenshot': 'Screenshot (Steam keeps F12 for its own)'},
     'pt': {'up': 'Cima', 'down': 'Baixo', 'left': 'Esquerda', 'right': 'Direita', 'cross': 'Xis (X)',
            'circle': 'Círculo (O)', 'square': 'Quadrado', 'triangle': 'Triângulo', 'l1': 'L1', 'r1': 'R1',
-           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (segurar)'},
+           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (segurar)',
+           'screenshot': 'Captura de tela (o Steam fica com o F12)'},
     'es': {'up': 'Arriba', 'down': 'Abajo', 'left': 'Izquierda', 'right': 'Derecha', 'cross': 'Equis (X)',
            'circle': 'Círculo (O)', 'square': 'Cuadrado', 'triangle': 'Triángulo', 'l1': 'L1', 'r1': 'R1',
-           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (mantener)'},
+           'l2': 'L2', 'r2': 'R2', 'start': 'START', 'select': 'SELECT', 'fastforward': 'Acelerar (mantener)',
+           'screenshot': 'Captura de pantalla (Steam se queda con F12)'},
 }
 UI = {
     'en': {

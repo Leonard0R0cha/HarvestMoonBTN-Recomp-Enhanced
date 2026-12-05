@@ -562,6 +562,13 @@ MODULE_SITE_HOOKS = {
                 0x8011C470: 'R[16] = bulk_food_yes(c, R[16]);',
                 0x8011C514: 'R[4] = bulk_food_pay(c, R[4]);',
                 0x8011BC54: 'R[4] = bulk_feed_most(c, R[4]);',   # fodder / chicken feed: how many (a0 = 99)
+                # ... and at the winery (shop 19, 80119AF0): the item chosen (a0 of its price,
+                # 80119CF8), its payment (a0 = minus the price, 80119CFC), the thanks' text and the
+                # next state (80119D18 / 80119D24)
+                0x80119CF8: 'bulk_wine_item(R[4]);',
+                0x80119CFC: 'R[4] = bulk_wine_pay(c, R[4]);',
+                0x80119D18: 'R[5] = bulk_wine_text(R[5]);',
+                0x80119D24: 'R[5] = bulk_wine_next(R[5]);',
                 # a storm night (800DE254 for weather 3 / 4) breaks the greenhouse (800C05F8) when
                 # a roll of 100 is under 31 (v0 at 800C0624) (runtime/fixes.c)
                 0x800C0624: 'R[2] = greenhouse_storm(R[2]);',
@@ -659,6 +666,7 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   0x800FB674: 'clock_begin(c);',
                                   # bulk food: the shelf's buy question's new states (runtime/fixes.c)
                                   0x8011C298: 'if (bulk_food_state(c)) { R[2] = 0; return; }',
+                                  0x80119AF0: 'if (bulk_wine_state(c)) { R[2] = 0; return; }',
                                   # the bigger greenhouse: a field (grid, x, y), the fields emptied and
                                   # where people may walk in it (the rectangles of 800BE5A0)
                                   0x800DAF60: 'if (gh_field_at(c)) return;', 0x800D7B24: 'gh_clear();',
@@ -761,6 +769,10 @@ MODULE_SITE_HOOKS['GF_FARM'][0x8010BC18] = 'horse_talked(c);'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})
+# No stray dog (nowilddog, runtime/fixes.c): the night's mark (v1 = 0x00800000 in the delay slot
+# of the branch after the rand(10) of 800CFA48) and the dog itself (object 347, 800CE744)
+MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
 MODULE_TEXT_HOOKS = {'saveload': (0x8001AC10, 'R[6] = memcard_text(R[6]);')}
 
