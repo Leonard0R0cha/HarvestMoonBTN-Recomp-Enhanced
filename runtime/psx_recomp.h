@@ -297,6 +297,11 @@ uint32_t crop_walk_solid(CPU *c, uint32_t solid, uint32_t query, uint32_t record
 int item_picture_from_disc(CPU *c);              /* fixes.c: an item's picture from the disc */
 uint32_t bulk_food_yes(CPU *c, uint32_t answer); /* ... bulk food at the shops */
 int bulk_food_state(CPU *c);
+void bulk_wine_item(uint32_t item);                /* ... and at the winery */
+uint32_t bulk_wine_pay(CPU *c, uint32_t minus_price);
+uint32_t bulk_wine_text(uint32_t text);
+uint32_t bulk_wine_next(uint32_t next);
+int bulk_wine_state(CPU *c);
 uint32_t bell_heard(CPU *c, uint32_t roll);      /* bell.c: the bell herds the animals */
 void bell_sent(CPU *c);
 uint32_t bell_keep_going(CPU *c, uint32_t near);
@@ -325,6 +330,8 @@ uint32_t sprite_walk_way(CPU *c, uint32_t way);
 void sprite_face_bed(CPU *c);
 uint32_t bulk_food_pay(CPU *c, uint32_t minus_price);
 uint32_t greenhouse_storm(uint32_t breaks);
+uint32_t wild_dog_mark(uint32_t mark);
+int wild_dog_skip(CPU *c);
 uint32_t season_icon_x(CPU *c, uint32_t season, uint32_t x);
 uint32_t season_name_x(uint32_t season, uint32_t x);
 uint32_t gh_addr(uint32_t a);                    /* greenhouse.c: the bigger greenhouse */

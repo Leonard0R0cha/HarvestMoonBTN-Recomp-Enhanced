@@ -40,6 +40,26 @@ static void mkdir_p(const char *path) {
     mkdir_one(p);
 }
 
+/* The per-user folder (made if missing), for what can't go into a read-only game folder: memory
+ * cards, the log, screenshots. Windows: %APPDATA%\HarvestMoonBTN; else $XDG_DATA_HOME or
+ * ~/.local/share/HarvestMoonBTN. */
+void config_user_dir(char *out, size_t n) {
+#ifdef _WIN32
+    const char *base = getenv("APPDATA");
+    snprintf(out, n, "%s/HarvestMoonBTN", base ? base : ".");
+#else
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    if (xdg) snprintf(out, n, "%s/HarvestMoonBTN", xdg);
+    else if (home) {
+        char d[1100];
+        snprintf(d, sizeof d, "%s/.local", home); mkdir_p(d);
+        snprintf(d, sizeof d, "%s/.local/share", home); mkdir_p(d);
+        snprintf(out, n, "%s/.local/share/HarvestMoonBTN", home);
+    } else snprintf(out, n, "./HarvestMoonBTN");
+#endif
+    mkdir_p(out);
+}
+
 Config g_cfg;
 int g_log_level = LOG_INFO;
 volatile int g_quit;
@@ -288,6 +308,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "animalmarks")) g_cfg.animalmarks = atoi(val);
     else if (!strcmp(key, "mailmark")) g_cfg.mailmark = atoi(val);
     else if (!strcmp(key, "tvmark")) g_cfg.tvmark = atoi(val);
+    else if (!strcmp(key, "nowilddog")) g_cfg.nowilddog = atoi(val);
     else if (!strcmp(key, "clock24")) g_cfg.clock24 = atoi(val);
     else if (!strcmp(key, "randomnames")) g_cfg.randomnames = atoi(val);
     else if (!strcmp(key, "split")) g_split = atoi(val) != 0;      /* the farmers in different places (machine.c) */
@@ -670,7 +691,12 @@ int main(int argc, char **argv) {
     if (!log_file && !g_cfg.headless) {
         char lp[1200];
         snprintf(lp, sizeof lp, "%sHarvestMoonBTN.log", exe_dir);
-        log_file = fopen(lp, "w");
+        if (!(log_file = fopen(lp, "w"))) {     /* the game folder read-only: the per-user folder */
+            char d[1100];
+            config_user_dir(d, sizeof d);
+            snprintf(lp, sizeof lp, "%s/HarvestMoonBTN.log", d);
+            log_file = fopen(lp, "w");
+        }
     }
     if (!g_cfg.screenshot_dir[0]) snprintf(g_cfg.screenshot_dir, sizeof g_cfg.screenshot_dir, "%sscreenshots", exe_dir);
     if (netplay_role() == 2) { g_cfg.record = 0; g_cfg.record_path[0] = 0; }   /* the host's session is the one */
@@ -708,20 +734,7 @@ int main(int argc, char **argv) {
         FILE *t = fopen(probe, "wb");
         if (t) { fclose(t); remove(probe); }
         else {
-#ifdef _WIN32
-            const char *base = getenv("APPDATA");
-            if (base) snprintf(g_cfg.save_dir, sizeof g_cfg.save_dir, "%s/HarvestMoonBTN", base);
-#else
-            const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-            if (xdg) snprintf(g_cfg.save_dir, sizeof g_cfg.save_dir, "%s/HarvestMoonBTN", xdg);
-            else if (home) {
-                char d[1100];
-                snprintf(d, sizeof d, "%s/.local", home); mkdir_p(d);
-                snprintf(d, sizeof d, "%s/.local/share", home); mkdir_p(d);
-                snprintf(g_cfg.save_dir, sizeof g_cfg.save_dir, "%s/.local/share/HarvestMoonBTN", home);
-            }
-#endif
-            mkdir_p(g_cfg.save_dir);
+            config_user_dir(g_cfg.save_dir, sizeof g_cfg.save_dir);
             LOGW("game folder is read-only; saving memory cards to %s", g_cfg.save_dir);
         }
     }

@@ -130,11 +130,11 @@ static uint32_t put_text(uint32_t at, const char *s) {
 }
 
 static const char *word(int i) {
-    static const char *const en[] = { "Friendships", "Talked", "Gift", "Doctor", "of" };
-    static const char *const pt[] = { "Amizades da cidade", "Falou", "Presente", "Doutor", "de" };
-    static const char *const id[] = { "Pertemanan", "Bicara", "Hadiah", "Dokter", "dari" };
-    static const char *const es[] = { "Amistades", "Habló", "Regalo", "Doctor", "de" };
-    static const char *const ja[] = { "友好度", "会話", "プレゼント", "ドクター", "／" };
+    static const char *const en[] = { "Friendships", "Talked", "Gift", "Doctor", "of", "Points" };
+    static const char *const pt[] = { "Amizades da cidade", "Falou", "Presente", "Doutor", "de", "Pontos" };
+    static const char *const id[] = { "Pertemanan", "Bicara", "Hadiah", "Dokter", "dari", "Poin" };
+    static const char *const es[] = { "Amistades", "Habló", "Regalo", "Doctor", "de", "Puntos" };
+    static const char *const ja[] = { "友好度", "会話", "プレゼント", "ドクター", "／", "ポイント" };
     return GAME_PT ? pt[i] : g_game_lang == 2 ? id[i] : g_game_lang == 4 ? es[i] : GAME_JA ? ja[i] : en[i];
 }
 
@@ -298,6 +298,129 @@ static void hearts_of(int who, int *hearts, uint32_t *pal, uint32_t *rgb) {
     }
 }
 
+/* the points the hearts are counted from: a bachelorette's love, the others' friendship */
+static int points_of(int who) {
+    uint32_t rec = PEOPLE + people[who].id * PERSON_SIZE;
+    if (who < GIRLS) return MEM_R16(rec + 4);
+    int f = (int16_t)MEM_R16(rec + 2);
+    return f < 0 ? 0 : f > 255 ? 255 : f;
+}
+
+/* Our icons (12x12, 16 colours): talked today, a gift today, and the tick by "Talked" / "Gift".
+ * In VRAM the game never uses, the animals' marks' place (928-939 x 32-43, the HUD font's page)
+ * and their palette (752,480, the same colours: marks.c); the marks are drawn only on the field,
+ * never with the START menu open, and send theirs again each frame they are drawn. */
+#define ICON 12
+#define ICON_CELL 16
+#define ICON_VX 928
+#define ICON_VY 32
+#define ICON_PAGE_X 896
+#define ICON_CLUT_X 752
+#define ICON_CLUT_Y 480
+#define ICON_STEP 13
+#define ICONS_X (HEARTS_X + 10 * HEART_STEP + 2)
+#define MARK_COL (PANEL_X + 72)     /* the tick's column: past the longest word ("Presente") */
+enum { ICON_TALK, ICON_GIFT, ICON_TICK, ICON_N };
+
+static const uint8_t icon_palette[16][3] = {    /* marks.c's */
+    { 0, 0, 0 }, { 24, 24, 32 }, { 248, 248, 248 }, { 184, 188, 200 }, { 120, 124, 140 },
+    { 112, 64, 32 }, { 184, 120, 64 }, { 232, 204, 128 }, { 64, 120, 232 }, { 152, 200, 255 },
+    { 224, 56, 56 }, { 248, 216, 72 }, { 96, 184, 72 }, { 255, 144, 176 }, { 216, 180, 124 },
+    { 40, 120, 40 },
+};
+
+static const char *const icon_art[ICON_N][ICON] = {
+    {   /* talked: a speech bubble (as the animals') */
+        "..########..",
+        ".#wwwwwwww#.",
+        "#wwwwwwwwww#",
+        "#wwwwwwwwww#",
+        "#w##w##w##w#",
+        "#w##w##w##w#",
+        "#wwwwwwwwww#",
+        ".#wwwwwwww#.",
+        "..###ww###..",
+        "....#w#.....",
+        "....##......",
+        "............" },
+    {   /* a gift: a box with a ribbon */
+        "..##....##..",
+        ".#yy#..#yy#.",
+        "..#yy##yy#..",
+        "############",
+        "#rrrryyrrrr#",
+        "############",
+        ".#rrryyrrr#.",
+        ".#rrryyrrr#.",
+        ".#rrryyrrr#.",
+        ".#rrryyrrr#.",
+        ".##########.",
+        "............" },
+    {   /* a tick */
+        "............",
+        "..........##",
+        ".........#g#",
+        "........#gG#",
+        ".......#gG#.",
+        "##....#gG#..",
+        "#g#..#gG#...",
+        "#gG##gG#....",
+        ".#gGgG#.....",
+        "..#gG#......",
+        "...##.......",
+        "............" },
+};
+
+static void send_friend_icons(void) {
+    static uint64_t sent[3] = { ~0ull, ~0ull, ~0ull };
+    static uint16_t px[ICON][ICON_N * ICON_CELL / 4], clut[16];
+    static int made;
+    static const char keys[] = ".#wlmBbtUurygpsG";
+    int s = slot();
+    if (sent[s] == frame_count()) return;
+    sent[s] = frame_count();
+    if (!made) {
+        for (int i = 1; i < 16; i++)
+            clut[i] = (uint16_t)(icon_palette[i][0] >> 3 | (icon_palette[i][1] >> 3) << 5 | (icon_palette[i][2] >> 3) << 10);
+        for (int k = 0; k < ICON_N; k++)
+            for (int y = 0; y < ICON; y++)
+                for (int x = 0; x < ICON; x++) {
+                    const char *q = strchr(keys, icon_art[k][y][x]);
+                    int px_x = k * ICON_CELL + x;
+                    px[y][px_x / 4] |= (uint16_t)((q ? (int)(q - keys) : 0) << (px_x % 4 * 4));
+                }
+        made = 1;
+    }
+    const int w = ICON_N * ICON_CELL / 4;
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)ICON_VY << 16 | ICON_VX);
+    gpu_write_gp0((uint32_t)ICON << 16 | (uint32_t)w);
+    for (int y = 0; y < ICON; y++)
+        for (int x = 0; x < w; x += 2)
+            gpu_write_gp0(px[y][x] | (uint32_t)px[y][x + 1] << 16);
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)ICON_CLUT_Y << 16 | ICON_CLUT_X);
+    gpu_write_gp0(1u << 16 | 16);
+    for (int i = 0; i < 16; i += 2)
+        gpu_write_gp0(clut[i] | (uint32_t)clut[i + 1] << 16);
+}
+
+/* one icon (a 4-bit sprite from the HUD font's page) first in the table's entry ot */
+static void menu_icon(CPU *c, uint32_t ot, int k, int x, int y) {
+    send_friend_icons();
+    uint32_t p = call4(c, ALLOC_AT, 24, 0, 0, 0);
+    MEM_W32(p, 5u << 24 | (MEM_R32(ot) & 0xFFFFFFu));
+    MEM_W32(ot, (MEM_R32(ot) & 0xFF000000u) | (p & 0xFFFFFFu));
+    MEM_W32(p + 4, 0xE100060Eu);    /* page 896,0, 4-bit, dithered, as the HUD's letters */
+    MEM_W32(p + 8, 0x64808080u);
+    MEM_W32(p + 12, (uint32_t)(uint16_t)y << 16 | (uint16_t)x);
+    uint32_t u = (uint32_t)(ICON_VX - ICON_PAGE_X) * 4 + (uint32_t)(k * ICON_CELL);
+    MEM_W32(p + 16, (uint32_t)(ICON_CLUT_Y << 6 | ICON_CLUT_X >> 4) << 16 | (uint32_t)ICON_VY << 8 | u);
+    MEM_W32(p + 20, (uint32_t)ICON << 16 | ICON);
+    HUD_BEGIN();
+    SPRITE_TAG(p + 12);
+}
+
 static void row(CPU *c, uint32_t ot, uint32_t buf, int who, int y) {
     text(c, ot, buf, name_of(who), LIST_X, y);
     int hearts;
@@ -309,6 +432,9 @@ static void row(CPU *c, uint32_t ot, uint32_t buf, int who, int y) {
             p = i < hearts ? glyph(c, ot, p, HEART_FULL, HEARTS_X + i * HEART_STEP, y, pal, rgb)
                            : glyph(c, ot, p, HEART_EMPTY, HEARTS_X + i * HEART_STEP, y, PAL_INK, RGB(128, 128, 128));
     }
+    uint16_t today = MEM_R16(PEOPLE + people[who].id * PERSON_SIZE + 30);
+    if (today & 0x400) menu_icon(c, ot, ICON_TALK, ICONS_X, y);
+    if (today & 0x200) menu_icon(c, ot, ICON_GIFT, ICONS_X + ICON_STEP, y);
 }
 
 /* an untextured rectangle (GP0 60h) first in the table's entry ot (drawn before what is there) */
@@ -389,7 +515,7 @@ uint32_t friend_page(CPU *c, uint32_t routine) {
         row(c, ot, buf, top[s] + i, LIST_Y + ROW_H * i);
     }
     c->r[29] = fsp;
-    tile(c, base + 100, LIST_X - 6, LIST_Y + ROW_H * (sel[s] - top[s]) - 1, HEARTS_X + 10 * HEART_STEP - LIST_X + 10, ROW_H,
+    tile(c, base + 100, LIST_X - 6, LIST_Y + ROW_H * (sel[s] - top[s]) - 1, ICONS_X + 2 * ICON_STEP - LIST_X + 6, ROW_H,
          RGB(232, 196, 136));
     int who = sel[s];
     c->r[29] = fsp;
@@ -399,12 +525,21 @@ uint32_t friend_page(CPU *c, uint32_t routine) {
     }
     uint16_t today = MEM_R16(PEOPLE + people[who].id * PERSON_SIZE + 30);
     char line[24];
-    snprintf(line, sizeof line, "%s %s", word(1), today & 0x400 ? "+" : "-");
+    for (int k = 0; k < 2; k++) {   /* "Talked" / "Gift", then a tick or "-" in a column */
+        int y = PORTRAIT_Y + 86 + k * 14;
+        c->r[29] = fsp;
+        text(c, ot, buf, word(1 + k), PANEL_X, y);
+        c->r[29] = fsp;
+        if (today & (k ? 0x200 : 0x400)) menu_icon(c, ot, ICON_TICK, MARK_COL, y);
+        else text(c, ot, buf, "-", MARK_COL + 2, y);
+    }
+    /* the points, small enough to stay in the window (8 pixels a letter, 12 the Japanese) */
+    snprintf(line, sizeof line, GAME_JA ? "%d%s" : "%d %s", points_of(who), word(5));
+    int len = 0;
+    for (const char *q = line; *q; q++) len += (*q & 0xC0) != 0x80;
+    int px = 300 - len * (GAME_JA ? 12 : 8);
     c->r[29] = fsp;
-    text(c, ot, buf, line, PANEL_X, PORTRAIT_Y + 86);
-    snprintf(line, sizeof line, "%s %s", word(2), today & 0x200 ? "+" : "-");
-    c->r[29] = fsp;
-    text(c, ot, buf, line, PANEL_X, PORTRAIT_Y + 100);
+    text(c, ot, buf, line, px < PANEL_X ? px : PANEL_X, PORTRAIT_Y + 114);
     snprintf(line, sizeof line, GAME_JA ? "%d%s%d" : "%d %s %d", who + 1, word(4), PEOPLE_N);
     c->r[29] = fsp;
     text(c, ot, buf, line, PANEL_X, LIST_Y + ROW_H * (ROWS - 1));
