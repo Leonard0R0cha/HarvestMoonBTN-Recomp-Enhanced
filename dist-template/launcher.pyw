@@ -81,6 +81,7 @@ OPTIONS = [
     ('video', 'video', 'pgxp', 'bool'),
     ('video', 'video', 'perspective', 'bool'),
     ('video', 'video', 'truecolor', 'bool:1'),
+    ('video', 'video', 'smoothshading', 'bool:1'),
     ('video', 'video', 'interp', 'bool'),
     ('video', 'video', 'vsync', 'bool:1'),
     ('video', 'video', 'texturepack', 'bool'),
@@ -163,7 +164,7 @@ _PAD_GROUPS = [('dpad', ['up', 'down', 'left', 'right']), ('face', ['cross', 'ci
                ('shoulders', ['l1', 'r1', 'l2', 'r2']), ('menu', ['start', 'select', 'fastforward'])]
 OPTION_GROUPS = {
     'video': [('g_render', False, ['renderer', 'upscale', 'drawthreads', 'widescreen']),
-              ('g_quality', False, ['pgxp', 'perspective', 'truecolor', 'ssaa', 'interp', 'vsync']),
+              ('g_quality', False, ['pgxp', 'perspective', 'truecolor', 'smoothshading', 'ssaa', 'interp', 'vsync']),
               ('g_window', False, ['fullscreen', 'scale', 'scaling', 'crt', 'aspect43']),
               ('g_textures', False, ['texturepack', 'portraits', 'buttonprompts', 'smoothsprites', 'dumptextures',
                                              'texturepack3d', 'dumptextures3d'])],
@@ -305,6 +306,7 @@ REQUIRES = {
     'pgxp': (_up2, 'need_up2'),
     'perspective': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'interp': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
+    'smoothshading': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'drawthreads': (_up2, 'need_up2'),
     'truecolor': (_up2, 'need_up2'),
     'ssaa': (lambda v: v('renderer') == 'vulkan' and v('upscale') in ('2', '3', '4'), 'need_vk_up4'),
@@ -347,6 +349,9 @@ TEXT = {
                           'bindings. Buttons written as words (Start, Select, L, R) stay as they are.'),
         'truecolor': ('True colour', 'Lighting on 3D models shaded smoothly (8 bits a colour, not the '
                       "console's 5): no steps or dither dots. Off: as the console."),
+        'smoothshading': ('Smooth shading', 'Neighbouring 3D polygons that face the same way fade into each '
+                          'other instead of meeting in a hard step (the darker squares of rock at the summit, '
+                          "the barn's curved roof). Corners of walls stay sharp. Off: as the console."),
         'smoothsprites': ('Smooth pack images', 'Texture pack images drawn smooth where they are scaled, edges '
                           'too. Off: their pixels as they are (pixel art).'),
         'dumptextures': ('Dump textures', 'Writes each sprite texture the game shows to textures/dump, '
@@ -481,6 +486,10 @@ TEXT = {
                           'botões definidos. Botões escritos em palavras (Start, Select, L, R) ficam como estão.'),
         'truecolor': ('Cor verdadeira', 'A iluminação dos modelos 3D sombreada suave (8 bits por cor, não os 5 '
                       'do console): sem degraus nem pontos de pontilhado. Desligado: como no console.'),
+        'smoothshading': ('Sombreamento suave', 'Polígonos 3D vizinhos virados para o mesmo lado se fundem '
+                          'em vez de se encontrarem num degrau (os quadrados de rocha mais escura no topo do '
+                          'morro, o telhado curvo do celeiro). Cantos de paredes ficam nítidos. Desligado: '
+                          'como no console.'),
         'smoothsprites': ('Suavizar imagens do pacote', 'As imagens do pacote de texturas desenhadas suaves quando '
                           'são ampliadas, bordas também. Desligado: os pixels como são (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Grava cada textura de sprite que o jogo mostra em textures/dump, '
@@ -616,6 +625,10 @@ TEXT = {
                           'quedan como están.'),
         'truecolor': ('Color verdadero', 'La iluminación de los modelos 3D sombreada suave (8 bits por color, no '
                       'los 5 de la consola): sin escalones ni puntos de tramado. Desactivado: como en la consola.'),
+        'smoothshading': ('Sombreado suave', 'Los polígonos 3D vecinos orientados hacia el mismo lado se funden '
+                          'en vez de encontrarse en un escalón (los cuadrados de roca más oscura en la cima, el '
+                          'tejado curvo del granero). Las esquinas de las paredes quedan nítidas. Desactivado: '
+                          'como en la consola.'),
         'smoothsprites': ('Suavizar imágenes del paquete', 'Las imágenes del paquete de texturas dibujadas suaves '
                           'al escalarlas, bordes incluidos. Desactivado: los píxeles tal cual (pixel art).'),
         'dumptextures': ('Exportar texturas', 'Guarda cada textura de sprite que el juego muestra en textures/dump, '
