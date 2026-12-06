@@ -642,9 +642,29 @@ void texpack_places3d(const char *dir)
     load_dir(dir, 2);
 }
 
+static int packs_off, off2, off3;     /* texpack_toggle: off, and g_texpack, g_texpack3d before */
+
+int texpack_toggle(void)
+{
+    if (!packs_off) {
+        off2 = g_texpack;
+        off3 = g_texpack3d;
+        g_texpack = g_texpack3d = 0;
+    } else {
+        g_texpack = off2;
+        g_texpack3d = off3;
+    }
+    packs_off = !packs_off;
+    __atomic_add_fetch(&g_texpack_gen, 1u, __ATOMIC_RELEASE);
+    LOGI("texture packs %s", packs_off ? "off" : "on");
+    return !packs_off;
+}
+
 int texpack_reload(int *n3)
 {
     int i, d2 = 0, d3 = 0;
+    if (packs_off)
+        texpack_toggle();
     /* ponytail: the arrays before and the images whose file changed aren't freed (drawing threads, HD
      * rectangles and caches may still point at them): the size of what was edited, each reload */
     reuse = imgs;

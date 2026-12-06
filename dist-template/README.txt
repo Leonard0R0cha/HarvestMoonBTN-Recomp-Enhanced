@@ -72,6 +72,7 @@ CONTROLS
   Ctrl+1-8 / Alt+1-8 save to / load from save state slot 1-8 (F8 / F10 then use it)
   F9                 60 fps camera on / off, to compare
   Ctrl+R             read the texture packs again (images edited or added are shown at once)
+  Ctrl+T             texture packs off / on (to compare with the game's own textures)
   Tab / L3 (hold)    fast-forward (can be disabled)
   F1 - F4            memory card 1 - 4 in slot 1 (shown in the window title)
   L1 / R1            on a diary list (saving or loading): previous / next memory card

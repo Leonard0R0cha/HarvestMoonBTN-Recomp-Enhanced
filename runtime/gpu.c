@@ -785,9 +785,12 @@ static int32_t rep3_box[4];         /* ... the texels its image covers in the pa
 
 static inline uint32_t rep_mix(uint32_t r, uint32_t t)
 {
-    return r ? r | (t & 0x8000u) : 0;
+    return r ? r | (t ? t & 0x8000u : 0x8000u) : 0;
 }
-/* (a 3D image with its own alpha, TexImage a, on a polygon the game half mixes in (blend 0) or draws
+/* (where the texel is see-through, colour 0, but the image's pixel isn't: semi-transparent, as almost
+ * every texel; a shadow or a cloud drawn bigger than the game's blended with the rest, not black) */
+static int rep3_own;                /* tex_rep, a 3D one, has its own alpha (Key3 own) */
+/* (a 3D image with its own alpha, rep3_own, on a polygon the game half mixes in (blend 0) or draws
  * opaque: that alpha alone blends it, not the texels' bits; the summit's far hills are see-through
  * only along their old ridge, which showed as squares under a new one. Not where the game adds or
  * subtracts: the clouds' black is what adds nothing) */
@@ -1459,7 +1462,8 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
         if (rep) {      /* the image pixels a target pixel covers: the larger of u's and v's steps */
             const float foot = fmaxf(fmaxf(fabsf(du - fu * dq), fabsf((float)pp->u[2] - fu * (float)pp->q[2])) * rep_su,
                                      fmaxf(fabsf(dv - fv * dq), fabsf((float)pp->v[2] - fv * (float)pp->q[2])) * rep_sv) * fr;
-            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al, &c8), rep->a && c->blend <= 0 ? tx & 0x7FFFu : tx);
+            const uint32_t r = rep3_sample(rep, fu, fv, foot, lim, &al, &c8);
+            tx = rep3_own && c->blend <= 0 ? r : rep_mix(r, tx);
         }
         if (tx) {
             uint32_t rgb, lo = 0;
@@ -2061,6 +2065,7 @@ typedef struct {
     const TexImage *rep;            /* tex_rep, rep_3d, rep_u0 .. rep_sv */
     int rep3;
     float ru0, rv0, rsu, rsv, rrot, rrb, rvh;
+    int rown;
     uint16_t clut[256];
 } BandItem;
 
@@ -2115,6 +2120,7 @@ void GPU_BAND_RUN(const BandItem *ring, uint64_t from, uint64_t to, const Target
         rep_rot = it->rrot;
         rep_rb = it->rrb;
         rep_vh = it->rvh;
+        rep3_own = it->rown;
         g_pgxp_persp = it->persp;
         cur_tag = it->tag;
         dt_clear = it->dclear;
@@ -2298,6 +2304,7 @@ static void band_push(const PolyCtx *c, const TriVtx *v, const TriVtx *u, int qu
     it->rrot = rep_rot;
     it->rrb = rep_rb;
     it->rvh = rep_vh;
+    it->rown = rep3_own;
     if (c->textured) {
         /* the texture page it reads: 64, 128 or 256 halfwords wide, 256 lines */
         uint32_t w = S.tex_mode == 0 ? 64u : S.tex_mode == 1 ? 128u : 256u, i;
@@ -2834,12 +2841,38 @@ typedef struct {
     uint32_t serial, clut, mode, used;      /* used: 0 = free */
     uint64_t key;
     uint16_t pal[256];
+    const TexImage *own_img;                /* own: own_img (the pack's image for key) has its own alpha */
+    int own;
 } Key3;
 static Key3 key3[64];
 
 static void up3_key_clear(void)
 {
     memset(key3, 0, sizeof key3);
+}
+
+/* Whether image img (for the texels of e, texel size by mode, k) has alpha of its own, not the game's:
+ * pixels neither opaque nor wholly see-through, or what it shows isn't where the texels show (the
+ * centre pixel of more than 1 in 1000 texels differs: a ridge painted higher than the game's, 147 of
+ * the hills' 16384). A dump, or an image upscaled from one, doesn't (0); the texels' semi-transparency bits then still decide. Only
+ * for a texture the game draws mostly solid (see-through texels fewer than half: the hills' are a
+ * ridge's edge), not one see-through all over (a shadow, water: painted bigger it still blends). */
+static int own_alpha3(const Up3 *e, const TexImage *img, uint32_t mode, uint32_t k)
+{
+    const int32_t w = e->w << k, h = e->h;
+    int32_t x, y, diff = 0, shown = 0, stp = 0;
+    for (y = 0; y < h; y++) {
+        const uint16_t *row = &S.vram[(uint32_t)(e->sy + y) << 10 | (uint32_t)e->sx];
+        const int32_t iy = (int32_t)(((int64_t)y * 2 + 1) * img->h / (h * 2));
+        for (x = 0; x < w; x++) {
+            const uint32_t t = row[x >> k], ix = (uint32_t)(((int64_t)x * 2 + 1) * img->w / (w * 2));
+            const uint32_t c = mode == 0 ? S.clut[t >> ((x & 3) << 2) & 15u] : mode == 1 ? S.clut[t >> ((x & 1) << 3) & 255u] : t;
+            diff += !c != !img->px[(uint32_t)iy * (uint32_t)img->w + ix];
+            shown += c != 0;
+            stp += (c & 0x8000u) != 0;
+        }
+    }
+    return stp * 2 < shown && (img->a || (int64_t)diff * 1000 > (int64_t)w * h);
 }
 
 /* ... the image for 3D polygon v (CLUT clut), if its texels are all in one uploaded image (Up3) and
@@ -2933,6 +2966,11 @@ static const TexImage *texpack_poly3d(const TriVtx *v, int nv, uint32_t clut)
     }
     if (!g_texpack3d || !(img = texpack_find3d(c->key)))
         return NULL;
+    if (c->own_img != img) {
+        c->own_img = img;
+        c->own = own_alpha3(e, img, mode, k);
+    }
+    rep3_own = c->own;
     rep_u0 = (float)((e->x - (int32_t)S.tp_x) << k);
     rep_v0 = (float)(e->y - (int32_t)S.tp_y);
     rep_su = (float)img->w / (float)(e->w << k);
@@ -3176,7 +3214,7 @@ static void cmd_polygon(const uint32_t *p)
             if (rep) {
                 vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, rep_u0, rep_v0, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep),
                                   rep3, { rep3_box[0], rep3_box[1], rep3_box[2], rep3_box[3] }, rep->c8,
-                                  rep3 ? rep_rot : 0.0f, rep3 && rep_scrolled ? rep_vh : 0.0f, rep_rb };
+                                  rep3 ? rep_rot : 0.0f, rep3 && rep_scrolled ? rep_vh : 0.0f, rep_rb, rep3 && rep3_own };
                 vk_has_rep = 1;
             }
             vk_edge = edge;

@@ -24,9 +24,10 @@ typedef struct { float cx, cy, dx, dy, sx, sy; int32_t x, y, clip0, clip1; float
  * u0, v0, u1, v1, inclusive) at its own scale (su rounded up), not for the primitive's at the upscale.
  * c8: TexImage c8 (true colour: each pixel's own 8-bit colour, 0xBBGGRR), NULL: px's 5 bits.
  * rot, vh, rb: a scrolled texture's (gpu.c up3_copied; vh the rows of its band from rb, 0: not one):
- * texel row r = v - v0 in the band shows the image's row for rb + (r - rb + rot) mod vh */
+ * texel row r = v - v0 in the band shows the image's row for rb + (r - rb + rot) mod vh.
+ * own: a 3D image with alpha of its own (gpu.c own_alpha3) */
 typedef struct { uint64_t key; const uint16_t *px; int w, h; float u0, v0, su, sv; const uint8_t *a; const uint16_t *pc; int smooth;
-                 int d3; int box[4]; const uint32_t *c8; float rot, vh, rb; } VkRep;
+                 int d3; int box[4]; const uint32_t *c8; float rot, vh, rb; int own; } VkRep;
 
 int  vkr_init(int scale, int ssaa);         /* 0: no Vulkan; scale 0: only the windows (vkr_window);
                                              * ssaa: drawn at twice the scale and shrunk (smooth 3D edges) */

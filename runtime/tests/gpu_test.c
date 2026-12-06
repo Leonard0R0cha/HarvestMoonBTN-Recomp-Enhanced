@@ -1807,7 +1807,7 @@ static void test_texpack(void)
 
 /* 3D texture packs: a 4-bit image uploaded a row at a time at 640,0 (4 x 16 halfwords: 16 x 16
  * texels), palette at 0,480; drawn on a 3D quad (PGXP depth on every corner) at native 20..52 */
-static void quad3d_at(uint32_t clut)
+static void quad3d_op(uint32_t clut, uint32_t op)
 {
     static const int P[4][2] = { { 20, 20 }, { 52, 20 }, { 20, 52 }, { 52, 52 } };
     const uint32_t UV[4] = { clut << 16, (0x000Au << 16) | 15u, 15u << 8, (15u << 8) | 15u };
@@ -1815,12 +1815,13 @@ static void quad3d_at(uint32_t clut)
     fill(0, 0, 320, 240, 0);
     for (i = 0; i < 4; i++)
         gpu_pgxp_store(0x3000u + 4u * (uint32_t)i, xy(P[i][0], P[i][1]), 1, (float)P[i][0], (float)P[i][1], 100.0f);
-    gp0(0x2D000000);                                 /* textured quad, opaque, raw */
+    gp0(op);                                         /* textured quad, raw (2D: opaque, 2F: see-through) */
     for (i = 0; i < 4; i++) {
         gp0_at(xy(P[i][0], P[i][1]), 0x3000u + 4u * (uint32_t)i);
         gp0(UV[i]);
     }
 }
+static void quad3d_at(uint32_t clut) { quad3d_op(clut, 0x2D000000u); }
 static void quad3d(void) { quad3d_at(0x7800u); }
 
 /* upscaled pixels inside the quad (target 96..191) not of colour c (0: of none of rep's) */
@@ -2010,6 +2011,27 @@ static void test_texpack3d(void)
         vcopy(700, rot, 640, 0, 4, 15 - rot);
         quad3d();
         CHECK(quad3d_rows(out, rep, rot, 15) == 0, "texpack3d: 15 of a texture's 16 rows scrolled, drawn %d rows on", rot);
+    }
+    {                                                 /* a replacement shown where the texels are see-through
+                                                       * (colour 0) on a half-mixed polygon: mixed, not solid */
+        static const uint16_t zero[4 * 16];
+        uint64_t f = (0xCBF29CE484222325ull ^ 4u) * 0x100000001B3ull;
+        uint32_t ph = ((0x811C9DC5u * 0x01000193u) * 0x01000193u) * 0x01000193u;  /* index 0, colour 0 */
+        char zname[96];
+        int n3, w, h;
+        for (i = 0; i < 64; i++)
+            f *= 0x100000001B3ull;
+        snprintf(zname, sizeof zname, "%016llx-%08x-4-640-0-4x16", (unsigned long long)((f ^ 16u) * 0x100000001B3ull), ph);
+        for (i = 0; i < 16 * 16; i++)
+            rep[i] = rgb15(31, 0, 0);
+        texpack_dump3d(5, zname, 16, 16, rep);
+        g_texdump3d = 0;
+        texpack_reload(&n3);
+        upload(640, 0, 4, 16, zero);
+        quad3d_op(0x7800u, 0x2F000000u);               /* over black: half the red */
+        gpu_render_display(out, &w, &h);
+        CHECK((out[144 * w + 144] >> 16 & 255u) > 100 && (out[144 * w + 144] >> 16 & 255u) < 160,
+              "texpack3d: drawn where the texels are see-through, mixed as the polygon (%08x)", out[144 * w + 144]);
     }
 
     g_texpack3d = g_texdump3d = g_pgxp = g_pgxp_persp = 0;

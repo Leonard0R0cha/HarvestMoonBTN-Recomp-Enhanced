@@ -491,6 +491,8 @@ title screen's pictures.
    there are. It happens between pictures, once the drawing threads and the in-between pictures are
    done; then the GPU's and Vulkan's caches of pack images start again (`g_texpack_gen`). The images
    before aren't freed (a picture being shown may still use them): a few MB per reload of a big pack.
+   **Ctrl+T** turns the packs (2D and 3D) off and on again, to compare with the game's own textures
+   (`texpack_toggle`, between pictures as Ctrl+R; a reload turns them on).
 
 **One sprite, several textures.** A replacement covers one texture, and the game often draws what
 looks like one sprite from several: each animation frame is its own (Karen walking: about five),
@@ -597,11 +599,16 @@ bit 15 from the texture's own texel under it: the shadows stay see-through, with
 Vulkan does the same in its shader (`primitive.frag`: the image's colour, the texel's alpha); before,
 it took the image's own alpha, so on a semi-transparent polygon every replaced pixel blended (the
 summit's far hills, whose see-through texels are only their top rows, came out dark and hazy).
-Except a 3D image with alpha of its own (any pixel neither opaque nor wholly see-through) on a
-polygon the game draws opaque or half mixed (blend mode 0): there that alpha alone decides, opaque
-where the image is (the hills' old ridge was see-through texel by texel, so a new ridge painted over
-it showed squares of sky). Where the game adds or subtracts (the clouds, whose black adds nothing)
-the texels' bit still decides. Where Vulkan cuts an image at half alpha instead of blending it, it
+Where the texel is see-through (colour 0) but the image isn't, the pixel is semi-transparent, as
+almost every texel: a shadow or a cloud painted bigger than the game's blends with the rest instead
+of coming out black. Except a 3D image with alpha of its own (`own_alpha3`: a pixel neither opaque
+nor wholly see-through, or more than 1 in 1000 texels shown where the game's aren't or the other way
+round) for a texture the game draws mostly solid (fewer than half its texels see-through), on a
+polygon drawn opaque or half mixed (blend mode 0): there that alpha alone decides, opaque where the
+image is (the hills' old ridge was see-through texel by texel, so a new ridge painted over it, soft or
+crisp, showed squares of sky). A dump or an image upscaled from one keeps the game's see-through
+texels; so do shadows and water (see-through all over), and where the game adds or subtracts (the
+clouds, whose black adds nothing). Where Vulkan cuts an image at half alpha instead of blending it, it
 draws the pixels' own colour, not the premultiplied one (a soft edge came out as a dark outline).
 
 A 3D image's seams are its own: the hills wrap round (u 127 is followed by u 0, and the game never
