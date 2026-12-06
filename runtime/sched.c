@@ -311,6 +311,8 @@ static void run_call_test(CPU *c) {
     c->next_event = ne;
 }
 
+void fridge_text_tick(void);   /* fridge.c */
+
 static void on_vblank(void) {
     g_frame++;
     for (int k = 0; k < 4; k++)
@@ -320,6 +322,7 @@ static void on_vblank(void) {
             if ((g_cfg.poke_addr[k] & 0x1F800000u) == 0) ram_w32(g_cfg.poke_addr[k], g_cfg.poke_val[k]);   /* RAM: 32-bit */
             else mem_write16_slow(g_cfg.poke_addr[k], g_cfg.poke_val[k]);                                 /* I/O: 16-bit */
         }
+    fridge_text_tick();                         /* the big fridge's words in an event (fridge.c) */
     irq_raise(IRQ_VBLANK);
     gpu_vblank();
     bios_vblank();
