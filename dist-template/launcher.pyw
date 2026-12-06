@@ -116,6 +116,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'cropwalk', 'bool'),
     ('mods', 'behaviour', 'staminabar', 'bool'),
     ('mods', 'behaviour', 'bulkfood', 'bool'),
+    ('mods', 'behaviour', 'outfitshop', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
     ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
     ('mods', 'behaviour', 'sturdygreenhouse', 'bool'),
