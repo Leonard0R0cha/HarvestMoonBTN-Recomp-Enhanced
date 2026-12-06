@@ -129,6 +129,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'doorreach', 'bool'),
     ('mods', 'behaviour', 'eggreach', 'bool'),
     ('mods', 'behaviour', 'shipopen', 'bool'),
+    ('mods', 'behaviour', 'bigfridge', 'bool'),
     ('mods', 'behaviour', 'animalmarks', 'bool'),
     ('mods', 'behaviour', 'mailmark', 'bool'),
     ('mods', 'behaviour', 'eggmarks', 'bool'),
@@ -174,7 +175,7 @@ OPTION_GROUPS = {
     'mods': [('g_hud', False, ['staminabar', 'clock24', 'animalmarks', 'mailmark', 'tvmark', 'eggmarks', 'friendpage', 'birthdays']),
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
              ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'spritehire', 'spritespeed']),
-             ('g_daily', False, ['earlycabinet', 'bulkfood', 'bagstack', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop'])],
+             ('g_daily', False, ['earlycabinet', 'bulkfood', 'bagstack', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop', 'bigfridge'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
                  for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
@@ -411,6 +412,7 @@ TEXT = {
                      'places with what went in today. Take something back out and it is not sold; put more in '
                      'and it is shipped. It empties when the bin is paid at 5 PM. What was shipped before loading '
                      'a diary or a save state stays sold, but is not shown. The save does not change.'),
+        'bigfridge': ('Big fridge (TV Shopping)', "Every second Saturday, once the house has its kitchen, TV Shopping offers a Big Fridge for 8000G instead of its usual item (watch it, then call from the phone). Zack brings it 3 days later (at 6 AM on the farm, like the other things): the fridge gets 64 more places, 8 more pages (L1/R1 in the fridge, and in the cooking menu). The new places are saved in a free part of the memory card's save; with the option off they are not shown, but stay saved."),
         'doorreach': ('Doors from wider', 'The doors you open with X (your house, the barn, the hen house, the shops in town) work from '
                       'a wider spot in front of them: you do not need to stand just before the middle of the door. '
                       'Off: only from the narrow original spot.'),
@@ -543,6 +545,7 @@ TEXT = {
                      '24 lugares com o que entrou hoje. O que você tirar de volta não é vendido; o que puser é '
                      'enviado. Ela esvazia quando a caixa é paga, às 17h. O que foi enviado antes de carregar um '
                      'diário ou um save state continua vendido, mas não aparece. O save não muda.'),
+        'bigfridge': ('Geladeira grande (TV Shopping)', 'A cada dois sábados, com a cozinha construída, o TV Shopping oferece uma Geladeira Grande por 8000G no lugar do item de sempre (assista e depois ligue do telefone). O Zack entrega 3 dias depois (às 6h na fazenda, como as outras coisas): a geladeira ganha mais 64 lugares, 8 páginas a mais (L1/R1 na geladeira e no menu de cozinhar). Os lugares novos ficam guardados numa parte livre do save do cartão; com a opção desligada eles não aparecem, mas continuam guardados.'),
         'doorreach': ('Portas com alcance maior', 'As portas que se abrem com X (a sua casa, o celeiro, o galinheiro, as lojas da cidade) '
                       'funcionam de um trecho mais largo na frente delas: não precisa ficar bem no meio da porta. '
                       'Desligado: só do ponto estreito do jogo original.'),
@@ -680,6 +683,7 @@ TEXT = {
                      '24 huecos con lo que entró hoy. Lo que saques no se vende; lo que metas se envía. Se vacía '
                      'cuando se paga la caja, a las 17:00. Lo enviado antes de cargar un diario o un estado '
                      'guardado sigue vendido, pero no aparece. La partida guardada no cambia.'),
+        'bigfridge': ('Nevera grande (TV Shopping)', 'Cada dos sábados, con la cocina construida, TV Shopping ofrece una Nevera Grande por 8000G en lugar del artículo de siempre (míralo y luego llama por teléfono). Zack la trae 3 días después (a las 6 en la granja, como lo demás): la nevera gana 64 sitios más, 8 páginas más (L1/R1 en la nevera y en el menú de cocinar). Los sitios nuevos se guardan en una parte libre del guardado de la tarjeta; con la opción apagada no se ven, pero siguen guardados.'),
         'doorreach': ('Puertas con más alcance', 'Las puertas que se abren con X (tu casa, el establo, el gallinero, las tiendas del pueblo) '
                       'funcionan desde un tramo más ancho frente a ellas: no hace falta quedarse justo en el medio de la puerta. '
                       'Desactivado: solo desde el punto estrecho del juego original.'),

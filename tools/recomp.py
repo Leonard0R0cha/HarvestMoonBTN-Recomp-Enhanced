@@ -641,8 +641,8 @@ MODULE_SITE_HOOKS = {
 MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] = 2; return; }',
                                    # the bigger greenhouse's rows in the card's file (runtime/greenhouse.c)
                                    # ... and the building picked at the carpenter's (runtime/buildorder.c)
-                                   0x80134C48: 'gh_card_save(); build_card_save();',
-                                   0x80135380: 'gh_card_load(); build_card_load();'},
+                                   0x80134C48: 'gh_card_save(); build_card_save(); fridge_card_save();',
+                                   0x80135380: 'gh_card_load(); build_card_load(); fridge_card_load();'},
                       'GF_TITLE': {0x800B944C: 'g_menu_tile = 320;', 0x800B9324: 'g_menu_tile = -1;'},
                       # the player's drawing routine (a0 = its position): a second farmer is drawn
                       # by it first (runtime/p2.c)
@@ -731,7 +731,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x801105C8] = 'sprite_pick_from(c);'  # a sprite p
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80110658] = 'if (sprite_pick_bed(c)) return;'  # ... the nearest
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_face_bed(c);'  # a sprite waters the bed ahead ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'sprite_face_bed(c);'  # ... or harvests it: facing it
-SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded();'
+SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); fridge_text_loaded();'
 ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c);'
 SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]);'   # a menu's answer, just stored at gp+836
 # The carpenter's building order (buildorder, runtime/buildorder.c; site hooks run after their
@@ -802,6 +802,43 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800CB674: 'R[2] = bag_stack_full(c, R[2])
 # instruction): a place of the storage menus right after its picture (800F8974) and one of the
 # rucksack's window (800FB5B0)
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800F8974: 'egg_mark_menu(c);', 0x800FB5B0: 'egg_mark_window(c);'})
+# The big fridge (bigfridge, runtime/fridge.c; site hooks run after their instruction): the storage
+# menu's places (800F7A04, delay slot: a0 = 64), the page drawn (800F7A2C, delay slot: a3), a place's
+# address (800F83E4), the tidying done (800F7D04, back from 800F8224); cooking's fridge tabs kept in
+# 0..16 (80101F78 / 80101F8C: v0 = tab < 9, 80101F7C: v0 = 8), a tab's page (80102574, s5) and a
+# place's address (8010287C, delay slot of 80102844's return); TV Shopping: the day's move of the 9
+# things (entry of 80108A24), a thing's state read for the advert (80108558), none found (80108580),
+# the advert seen (entry of 80108B8C), the phone's thing (80117388, v0 from 8011760C), its offer's
+# text (80117534, s1) and the purchase (entry of 801176BC)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800F7A04: 'R[4] = fridge_menu_places(R[4]);',
+                                     0x800F79BC: 'R[5] = fridge_menu_places(R[5]);',   # the pages' count drawn (800F8B4C)
+                                     0x800F7A2C: 'R[7] = fridge_menu_page(R[19], R[7]);',
+                                     0x800F83E4: 'R[2] = fridge_menu_place(R[2]);',
+                                     0x800F7D04: 'fridge_menu_tidied();',
+                                     0x80101F78: 'R[2] = fridge_cook_tab_ok(R[2]);',
+                                     0x80101F8C: 'R[2] = fridge_cook_tab_ok(R[2]);',
+                                     0x80101F7C: 'R[2] = fridge_cook_last_tab(R[2]);',
+                                     0x80101CCC: 'R[4] = fridge_cook_last_tab(R[4]);',   # the tabs' count drawn
+                                     # ... with 2 digits from 10 on (the page one glyph to the left)
+                                     0x800F8B6C: 'R[6] = fridge_page_digits(R[6]);', 0x800F8B94: 'R[6] = fridge_page_x(R[6]);',
+                                     0x800F8BE4: 'R[6] = fridge_count_digits(R[6], R[4]);',
+                                     0x80101C94: 'R[5] = fridge_tab_digits(R[5]);', 0x80101C9C: 'R[7] = fridge_tab_x(R[7]);',
+                                     0x80101CD0: 'R[5] = fridge_count_digits(R[5], R[4]);',
+                                     0x80102574: 'R[21] = fridge_cook_addr(R[21]);',
+                                     0x8010287C: 'R[2] = fridge_cook_addr(R[2]);',
+                                     0x80108558: 'R[2] = fridge_tv_state(R[2]);',
+                                     0x80108580: 'R[2] = fridge_tv_show(R[2]);',
+                                     0x80117388: 'R[2] = fridge_phone_pick(R[2]);',
+                                     0x80117534: 'R[17] = fridge_phone_text(R[4], R[17]);'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x80108A24] = 'if (fridge_tv_skip()) return;'
+# ... and Zack brings it, borrowing a kitchen thing's delivery (farm events 290-297, runtime/fridge.c):
+# the event done (800F1AE0), its condition (80104EC8), the event started (800F12D0), the thing given
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F1AE0] = 'if (fridge_zack_new(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x80104EC8] = 'if (fridge_zack_cond(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F12D0] = 'fridge_zack_start(R[4]);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800E9D28] = 'if (fridge_zack_give(c)) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x80108B8C] = 'if (fridge_tv_seen_now()) return;'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x801176BC] = 'if (fridge_phone_buy(c)) return;'
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
 # The shipping bin that opens (shipopen, runtime/shipbin.c; site hooks run after their instruction):
 # an item shipped (800F3BCC: the bin's gold stored at 800F3C3C), one put in the basket (800F3E44:

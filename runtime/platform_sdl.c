@@ -238,6 +238,7 @@ static void parse_script(const char *s) {
             g_cfg.eggreach = 0;                 /* nor eggreach= */
             g_cfg.bagstack = 0;                 /* nor bagstack= */
             g_cfg.shipopen = 0;                 /* nor shipopen= */
+            g_cfg.bigfridge = 0;                /* nor bigfridge= */
             g_jukebox = 0;                      /* nor jukebox= */
             g_cfg.animalmarks = 0;              /* nor animalmarks= */
             g_cfg.mailmark = 0;                 /* nor mailmark= */
@@ -279,6 +280,7 @@ static void parse_script(const char *s) {
         if (!strncmp(tok, "eggreach=", 9)) { g_cfg.eggreach = atoi(tok + 9); continue; }
         if (!strncmp(tok, "bagstack=", 9)) { g_cfg.bagstack = atoi(tok + 9); continue; }
         if (!strncmp(tok, "shipopen=", 9)) { g_cfg.shipopen = atoi(tok + 9); continue; }
+        if (!strncmp(tok, "bigfridge=", 10)) { g_cfg.bigfridge = atoi(tok + 10); continue; }
         if (!strncmp(tok, "jukebox=", 8)) { jukebox_set(atoi(tok + 8)); continue; }
         if (!strncmp(tok, "jukebox@", 8)) {
             if (n_jukebox_ev < JUKEBOX_EVENTS &&
@@ -688,6 +690,7 @@ int platform_init(void) {
             if (g_cfg.eggreach) fprintf(rec_file, "eggreach=%d\n", g_cfg.eggreach);
             if (g_cfg.bagstack) fprintf(rec_file, "bagstack=%d\n", g_cfg.bagstack);
             if (g_cfg.shipopen) fprintf(rec_file, "shipopen=%d\n", g_cfg.shipopen);
+            if (g_cfg.bigfridge) fprintf(rec_file, "bigfridge=%d\n", g_cfg.bigfridge);
             if (g_jukebox) fprintf(rec_file, "jukebox=%d\n", g_jukebox);   /* the music changes the game's RAM */
             if (g_cfg.animalmarks) fprintf(rec_file, "animalmarks=%d\n", g_cfg.animalmarks);
             if (g_cfg.mailmark) fprintf(rec_file, "mailmark=%d\n", g_cfg.mailmark);
