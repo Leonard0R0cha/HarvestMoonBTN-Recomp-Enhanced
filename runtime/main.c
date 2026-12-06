@@ -466,7 +466,7 @@ static void usage(void) {
            "  --perspective         perspective-correct textures (needs --pgxp)\n"
            "  --no-sprite-depth     2D objects keep one size (they scale with depth by default, with --pgxp)\n"
            "  --crackfix            close the cracks between models (about 1 ms a frame slower)\n"
-           "  --smoothshading       neighbouring 3D polygons fade into each other (needs --pgxp)\n"
+           "  --no-smoothshading    the game's own shading steps between 3D polygons (smoothed by default, with --pgxp)\n"
            "  --no-truecolor        shading in the console's 15-bit colour (in steps), not smooth\n"
            "  --widescreen W:H      wider 3D view, e.g. 16:9 (2D objects keep their shape with --upscale 2+)\n"
            "  --interp              in-between pictures: camera and 3D scenery at 60 fps (needs --pgxp)\n"
@@ -584,6 +584,7 @@ int main(int argc, char **argv) {
     g_cfg.shipreach = 1;
     g_cfg.shipfree = 1;
     g_cfg.depthtest = 1;
+    g_cfg.smoothshading = 1;
     for (int s = 0; s < 2; s++)
         for (int i = 0; i < CRT_PARAMS; i++) g_cfg.crt_param[s][i] = crt_params[s][i].def;
     g_cfg.crt_smooth = 1;

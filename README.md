@@ -321,7 +321,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 |  | `drawthreads` | `auto` | threads that draw the upscaled 3D with the CPU renderer, `0`–`4`; `auto` = by processor |
 |  | `pgxp` | `1` | `1` = precise 3D vertex positions, no wobble; 2D objects get smaller further away, like the 3D ground (needs `upscale` 2+) |
 |  | `crackfix` | `0` | `1` = close the thin cracks between models that `pgxp` opens, about 1 ms a frame at upscale 4; precise culling leaves few (needs `pgxp`) |
-|  | `smoothshading` | `0` | `1` = neighbouring 3D polygons facing the same way fade into each other where the game shades them in steps (the darker squares of rock at the summit); wall corners and strong lighting edges stay sharp (needs `pgxp`) |
+|  | `smoothshading` | `1` | `1` = neighbouring 3D polygons facing the same way fade into each other where the game shades them in steps (the darker squares of rock at the summit); wall corners and strong lighting edges stay sharp; `0` = the game's shading, as on the console (needs `pgxp`) |
 |  | `depthtest` | `1` | a depth test as DuckStation's PGXP depth buffer: solid 3D isn't drawn where something drawn before it is nearer (the ground over the bamboo shoot, shutter edges, step cracks); 2D objects keep the game's order; `0` = the game's order everywhere (needs `pgxp`) |
 |  | `precisecull` | with `pgxp` | `0` = cull thin faces on whole pixels as the console does (table legs and lamp bases lose a side); the game sees it, so recordings and co-op carry it |
 |  | `perspective` | `1` | `1` = perspective-correct textures (needs `pgxp`) |
@@ -363,7 +363,7 @@ what was learned about the game while making them: [docs/GRAPHICS.md](docs/GRAPH
 | `[launcher]` | `language` |  | the launcher's language, `en`, `pt` or `es` (its flags set it); not set: the system's |
 
 Command line options: `--fullscreen`, `--no-vsync`, `--scale N`, `--scaling MODE`, `--renderer cpu|vulkan`, `--upscale N`,
-`--drawthreads N`, `--pgxp`, `--crackfix`, `--smoothshading`, `--perspective`, `--no-sprite-depth`, `--widescreen W:H`,
+`--drawthreads N`, `--pgxp`, `--crackfix`, `--no-smoothshading`, `--perspective`, `--no-sprite-depth`, `--widescreen W:H`,
 `--interp` / `--no-interp`, `--texturepack` / `--no-texturepack`, `--portraits` / `--no-portraits`,
 `--buttonprompts classic|ps|xbox|pc`, `--dumptextures`, `--texturepack3d` / `--no-texturepack3d`, `--dumptextures3d`, `--fastcd`, `--no-autoslot`, `--card N`, `--overclock N`, `--savedir DIR`,
 `--p2`, `--split`, `--p2view-upscale N`, `--host [PORT]`, `--join ADDRESS[:PORT]`, `--netdelay N`,

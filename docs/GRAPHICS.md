@@ -12,7 +12,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `ssaa = 1` | smooth 3D polygon edges: Vulkan draws at twice the upscale and averages 2×2 (see "Smooth edges" below) | vulkan, upscale 2–4 |
 | `pgxp = 1` | 3D vertices at their exact sub-pixel position (no wobble), 2D objects placed exactly and scaled with depth like the ground | upscale 2+ |
 | `crackfix = 1` | closes the cracks PGXP opens between models (off: precise culling leaves few; only in hmbtn.ini) | pgxp |
-| `smoothshading = 1` | neighbouring 3D polygons facing the same way (within 45°) fade into each other where their colours step by up to 32 (the summit's rock squares); a crease or a bigger step stays sharp | pgxp |
+| `smoothshading = 0` | turns off smooth shading (on with pgxp): neighbouring 3D polygons facing the same way (within 45°) fade into each other where their colours step by up to 32 (the summit's rock squares, the barn's curved roof); a crease or a bigger step stays sharp | pgxp |
 | `depthtest = 0` | turns off the depth test (as DuckStation's PGXP depth buffer; on with pgxp): the game's order everywhere | pgxp |
 | `precisecull = 0` | turns off precise culling: thin faces (table legs, lamp bases) culled on whole pixels as on the console (on with pgxp) | pgxp |
 | `perspective = 1` | perspective-correct textures (no warping on large polygons) | pgxp |
