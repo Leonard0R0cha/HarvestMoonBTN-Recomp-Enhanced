@@ -541,6 +541,15 @@ MODULE_SITE_HOOKS = {
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)
                 0x800BD0B8: 'first_house_cabinet();',
+                # the farmer's sprite built (its jal 80016C08 at 800CA210, the VRAM places at
+                # sp+28): the outfit's colours on the body's palette (runtime/outfit.c)
+                0x800CA218: 'outfit_player_built(c);',
+                # a villager talked to with X: its talk script starts at 800C88F0 (800C8808, a
+                # villager's spot: s0 the villager, s1 the player) or at 800C9048 (800C8FA8, the
+                # villager in front: s0 the player, s1 the villager; hooked just after, 800C9050):
+                # Anna sells outfits (runtime/outfit.c)
+                0x800C88F0: 'outfit_talk_start(R[16], R[17]);',
+                0x800C9050: 'outfit_talk_start(R[17], R[16]);',
                 # walking through crops: the player's walk's collision mask (800CB114, after the
                 # branches that join at 800CB1CC) and the field's answer for a crop (runtime/fixes.c)
                 0x800CB1CC: 'R[10] = crop_walk_mask(c, R[10], R[18], R[16], R[29]);',
@@ -722,9 +731,9 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x801105C8] = 'sprite_pick_from(c);'  # a sprite p
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80110658] = 'if (sprite_pick_bed(c)) return;'  # ... the nearest
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_face_bed(c);'  # a sprite waters the bed ahead ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'sprite_face_bed(c);'  # ... or harvests it: facing it
-SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded();'
-ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c);'
-SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]);'   # a menu's answer, just stored at gp+836
+SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded();'
+ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c);'
+SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]);'   # a menu's answer, just stored at gp+836
 # The carpenter's building order (buildorder, runtime/buildorder.c; site hooks run after their
 # instruction): the offer's next state stored (801182EC), the building paid for (801185E4) and the
 # night it is done (8011205C: v1 = s0 - 58); its menu's text and answer with the sprites' above
