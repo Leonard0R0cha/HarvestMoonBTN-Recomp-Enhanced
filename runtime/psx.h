@@ -304,6 +304,7 @@ typedef struct {
     int  shipfree;              /* shipreach looks around at no cost in game time (recordings before it: 0) */
     int  eggreach;              /* the eggs on the floor are picked up from wider (fixes.c) */
     int  bagstack;              /* the items pile up to 99 in a place of the rucksack (fixes.c) */
+    int  shipopen;              /* X opens the shipping bin: take back what went in today (shipbin.c) */
     int  doorreach;             /* the doors that open with X are taken from wider (fixes.c) */
     int  friendpage;            /* the START menu has a page of the town's friendships (friends.c) */
     int  birthdays;             /* the calendar marks and names the birthdays (friends.c) */
