@@ -2853,8 +2853,8 @@ static void up3_key_clear(void)
 
 /* Whether image img (for the texels of e, texel size by mode, k) has alpha of its own, not the game's:
  * pixels neither opaque nor wholly see-through, or what it shows isn't where the texels show (the
- * centre pixel of more than 1 in 100 texels differs: a ridge painted higher than the game's). A dump,
- * or an image upscaled from one, doesn't; the texels' semi-transparency bits then still decide. Only
+ * centre pixel of more than 1 in 1000 texels differs: a ridge painted higher than the game's, 147 of
+ * the hills' 16384). A dump, or an image upscaled from one, doesn't (0); the texels' semi-transparency bits then still decide. Only
  * for a texture the game draws mostly solid (see-through texels fewer than half: the hills' are a
  * ridge's edge), not one see-through all over (a shadow, water: painted bigger it still blends). */
 static int own_alpha3(const Up3 *e, const TexImage *img, uint32_t mode, uint32_t k)
@@ -2872,7 +2872,7 @@ static int own_alpha3(const Up3 *e, const TexImage *img, uint32_t mode, uint32_t
             stp += (c & 0x8000u) != 0;
         }
     }
-    return stp * 2 < shown && (img->a || (int64_t)diff * 100 > (int64_t)w * h);
+    return stp * 2 < shown && (img->a || (int64_t)diff * 1000 > (int64_t)w * h);
 }
 
 /* ... the image for 3D polygon v (CLUT clut), if its texels are all in one uploaded image (Up3) and

@@ -602,7 +602,7 @@ summit's far hills, whose see-through texels are only their top rows, came out d
 Where the texel is see-through (colour 0) but the image isn't, the pixel is semi-transparent, as
 almost every texel: a shadow or a cloud painted bigger than the game's blends with the rest instead
 of coming out black. Except a 3D image with alpha of its own (`own_alpha3`: a pixel neither opaque
-nor wholly see-through, or more than 1 in 100 texels shown where the game's aren't or the other way
+nor wholly see-through, or more than 1 in 1000 texels shown where the game's aren't or the other way
 round) for a texture the game draws mostly solid (fewer than half its texels see-through), on a
 polygon drawn opaque or half mixed (blend mode 0): there that alpha alone decides, opaque where the
 image is (the hills' old ridge was see-through texel by texel, so a new ridge painted over it, soft or
