@@ -188,6 +188,9 @@ void     texpack_dump3d(uint64_t key, const char *name, int w, int h, const uint
  * caches of images (the GPU's, Vulkan's) drop what they made before. Returns the 2D images, *n3 the 3D. */
 int      texpack_reload(int *n3);
 extern unsigned g_texpack_gen;
+/* Ctrl+T: the texture packs off (the game's own textures, to compare) or on again (as reloading does,
+ * between pictures). Returns 1: on. A reload turns them on. */
+int      texpack_toggle(void);
 
 const uint16_t *gpu_vram(void);           /* 1024x512 16-bit VRAM (debug / screenshots) */
 uint32_t gpu_changes(void);       /* changes when anything that can alter the picture shown does */

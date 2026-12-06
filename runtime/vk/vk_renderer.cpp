@@ -573,7 +573,7 @@ static void polygon(const uint32_t *p, const VkXform *xf, int edge, const VkRep 
 				set_texpage(uv >> 16);
 		}
 	}
-	if (tex && abe && rep && rep->d3 && rep->a && st.abr == 0)
+	if (tex && abe && rep && rep->d3 && rep->own && st.abr == 0)
 		abe = 0;    /* a 3D image with its own alpha, half mixed: that blends it, not the texels' bits (gpu.c, under rep_mix) */
 	bool persp = g_pgxp_persp;     /* perspective-correct only with every corner's depth */
 	for (int i = 0; i < nv; i++)

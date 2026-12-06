@@ -50,9 +50,14 @@ void main()
 		// HMBTN: the image's colour, see-through where it is, and the semi-transparency bit (alpha) of
 		// the texel there, as the CPU renderer (gpu.c rep_mix): its own alpha 1 made every pixel of a
 		// see-through polygon blend (the summit's far hills: only their top texels are see-through)
+		// (where the texel is see-through, colour 0, but the image isn't: semi-transparent, as almost
+		// every texel: a shadow or cloud drawn bigger than the game's blends, not black)
 		NNColor = hdColor;
 		if (hdColor != vec4(0.0))
-			NNColor.a = sample_vram_atlas(clamp_coord(vUV)).a;
+		{
+			vec4 sd = sample_vram_atlas(clamp_coord(vUV));
+			NNColor.a = all(equal(sd, vec4(0.0))) ? 1.0 : sd.a;
+		}
 	} else {
 		NNColor = sample_vram_atlas(clamp_coord(vUV));
 	}
