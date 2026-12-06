@@ -133,9 +133,9 @@ void outfit_player_built(CPU *c) {
  * front (800C8FA8: s0 the player, s1 the villager), at 800C9048 (the hook just after, 800C9050). With empty hands (a gift goes on as
  * ever) the first text Anna's talk loads is written over (as the Chef's, sprites.c): a menu whose
  * first answer picks the outfit with left / right (its price, or "wear" for one bought and the
- * overalls) and the second leaves. The answer buys (2000G) and puts it on at once. */
+ * overalls) and the second leaves. The answer buys (3000G) and puts it on at once. */
 #define ANNA 13
-#define PRICE 2000
+#define PRICE 3000
 #define MONEY 0x80071A5Cu
 #define HELD_ITEM 0x8Au             /* the player's item in hand (+08A) */
 #define MENU_CURSOR 0x8005E4A4u     /* halfword: the menu's line under the cursor (0 the first answer) */
