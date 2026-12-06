@@ -355,6 +355,7 @@ void gh_model(CPU *c);
 void gh_card_save(void);
 void gh_card_load(void);
 void summit_sky(CPU *c);                         /* widescreen: the summit's sky past its ends */
+void platform_picture_drawn(void);               /* widescreen: a flashback picture (4:3) was drawn */
 void build_offer(CPU *c);                        /* buildorder.c: the carpenter's building order */
 void build_text_loaded(void);
 void build_menu_answered(uint32_t line);

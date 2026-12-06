@@ -766,6 +766,11 @@ MODULE_SITE_HOOKS['GF_FARM'].update({a: 'animal_marks(c);' for a in (
     0x800D2EEC, 0x800DE840, 0x800E0418, 0x800E1F38, 0x80108C94, 0x8010B188)})
 # talking to the horse sets no flag of the game's: after its line is shown (8010BBA8, all 3 paths)
 MODULE_SITE_HOOKS['GF_FARM'][0x8010BC18] = 'horse_talked(c);'
+# Widescreen: the event command 800EE528 shows a picture (the new game's flashback): a black
+# 320x240 rectangle (80015114) over the 3D the scene still draws, and a 160x120 picture at 80, 60
+# (80015BF0, back at 800EE5EC). The picture is 4:3, so the frames it is in are shown at 4:3
+# (runtime/platform_sdl.c).
+MODULE_SITE_HOOKS['GF_FARM'][0x800EE5EC] = 'platform_picture_drawn();'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})
