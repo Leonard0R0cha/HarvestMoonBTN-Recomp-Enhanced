@@ -314,6 +314,7 @@ typedef struct {
     int  animalmarks;           /* icons over the animals for the cares left today (marks.c) */
     int  clock24;               /* the clock in 24 hours, without AM / PM (japanese.c) */
     int  nowilddog;             /* the stray dog never comes to the farm at night (fixes.c) */
+    int  eggmarks;              /* a badge with the egg's quality on its picture in the menus (marks.c) */
     int  tvmark;                /* a TV over the TV on Saturdays until TV Shopping is watched (marks.c) */
     int  mailmark;              /* an envelope over the mailbox while a letter waits (marks.c) */
     int  randomnames;           /* Select on the naming screen fills in a random name (names.c) */

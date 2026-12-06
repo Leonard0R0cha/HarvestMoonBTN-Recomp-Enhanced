@@ -784,6 +784,10 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800CB674: 'R[2] = bag_stack_full(c, R[2])
                                      0x800C8F44: 'bag_stack_take(c);',
                                      0x800F89EC: 'R[2] = bag_stack_menu_number(R[2], R[18]);',
                                      0x800FB5BC: 'R[2] = bag_stack_window_number(R[2], R[18]);'})
+# The egg's quality on its picture (eggmarks, runtime/marks.c; site hooks run after their
+# instruction): a place of the storage menus right after its picture (800F8974) and one of the
+# rucksack's window (800FB5B0)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800F8974: 'egg_mark_menu(c);', 0x800FB5B0: 'egg_mark_window(c);'})
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
 # The shipping bin that opens (shipopen, runtime/shipbin.c; site hooks run after their instruction):
 # an item shipped (800F3BCC: the bin's gold stored at 800F3C3C), one put in the basket (800F3E44:
