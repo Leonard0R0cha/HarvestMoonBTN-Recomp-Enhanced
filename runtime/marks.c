@@ -341,8 +341,9 @@ void animal_marks(CPU *c) {
 /* Marks over an X spot of the area, drawn after the farmer is drawn (800C9E90, on the horse
  * 800CA580), once a frame for each run, as the animals' marks. The spots are the area's X spots
  * (8009F78C + 16, 50 x 44 bytes: +0 the kind, +2 the number, +14 / +18 .. +20 / +24 the box); the
- * mark goes over the middle of the box. Its picture is in VRAM the game never uses (924-927 x 13-24,
- * the HUD font's page as the others), with their palette: the mailbox is on the farm and the TV in
+ * mark goes over the middle of the box. Its picture is in VRAM the game never uses (924-927 x 12-23,
+ * the HUD font's empty cells 1E / 1F; one row lower is the top of 'o' and 'p', drawn with them),
+ * with their palette: the mailbox is on the farm and the TV in
  * the house, so both share that place (sent again each frame one is drawn).
  *
  * A letter over the mailbox (mailmark): while a letter waits in it, an envelope over the farm's
@@ -376,7 +377,7 @@ void animal_marks(CPU *c) {
 #define MAIL_ABOVE 12
 #define TV_ABOVE 18
 #define MAIL_X 924
-#define MAIL_Y 13
+#define MAIL_Y 12
 
 static const char *const envelope[ICON] = {
     "............",
