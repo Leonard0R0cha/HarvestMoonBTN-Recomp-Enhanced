@@ -481,6 +481,13 @@ static uint32_t put_words(uint32_t at, const char *s) {
     return at;
 }
 
+/* for the other talks that write a text of ours (outfit.c) */
+uint32_t talk_put_words(uint32_t at, const char *s) { return put_words(at, s); }
+uint32_t talk_put_number(uint32_t at, int v) { return put_number(at, v); }
+uint32_t talk_put(uint32_t at, uint16_t h) { return put(at, h); }
+void talk_load_arrows(void) { load_arrows(); }
+uint32_t talk_game_call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1) { return game_call(c, at, a0, a1); }
+
 /* a sprite under contract (a day or more left and a job) */
 static int under_contract(uint32_t rec) {
     return MEM_R16(rec + 180) >= 1 && (MEM_R16(rec + 184) & 7u);

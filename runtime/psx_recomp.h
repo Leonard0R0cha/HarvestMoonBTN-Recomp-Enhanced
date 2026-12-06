@@ -374,6 +374,17 @@ uint32_t egg_reach(uint32_t half, uint32_t item);       /* eggs picked up from w
 void x_look_end(void);
 int door_reach(CPU *c);                                /* X doors taken from wider (doorreach) */
 int door_box(uint32_t e, int32_t box[4]);              /* a door event's box, wider with doorreach */
+void outfit_player_built(CPU *c);                     /* outfit.c: the overalls in another colour */
+int outfit_valid(int n);
+void outfit_talk_start(uint32_t villager, uint32_t player);    /* ... sold by Anna (outfitshop) */
+void outfit_text_loaded(void);
+void outfit_text_tick(CPU *c);
+void outfit_menu_answered(CPU *c, uint32_t answer);
+uint32_t talk_put_words(uint32_t at, const char *s);    /* sprites.c: a text of ours */
+uint32_t talk_put_number(uint32_t at, int v);
+uint32_t talk_put(uint32_t at, uint16_t h);
+void talk_load_arrows(void);
+uint32_t talk_game_call(CPU *c, uint32_t at, uint32_t a0, uint32_t a1);
 int ship_reach(CPU *c);                                /* a thrown item falling near a shipping bin */
 uint32_t sprite_spot_z(uint32_t z, uint32_t actor);    /* ... the yellow sprite off the chair */
 void p2_tick_end(void);
