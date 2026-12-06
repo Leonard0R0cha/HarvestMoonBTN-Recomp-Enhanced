@@ -1020,7 +1020,10 @@ static int prescale_target(int w, int h) {
  * stops drawing 3D and fades out the last picture, then shows black or "Now Loading": all of that
  * stays wide, so going from one area to the next never flashes to 4:3. Only a picture that is
  * mostly not black, without 3D, after a black one (a screen fading in from black, from its first
- * frame) switches to 4:3, and any picture without 3D after a menu. */
+ * frame) switches to 4:3, and any picture without 3D after a menu. Coming from 4:3, the first 3D
+ * picture is the one being drawn while the last 4:3 one ("Now Loading") is still shown: the
+ * switch waits for the display to turn to it. The new game's flashback pictures (a 4:3 picture
+ * in a black frame, over 3D the scene still draws; platform_picture_drawn) are shown at 4:3. */
 static int display_dark(const GpuDisplay *d) {
     const uint16_t *vram = gpu_vram();
     int dark = 0;
@@ -1038,13 +1041,24 @@ static int display_dark(const GpuDisplay *d) {
  * (squeezed back) only in 3D scenes, the pictures shown wide. */
 static uint32_t proj_mark;          /* projections counted up to the last frame */
 static int hold_3d;                 /* frames left in which the last 3D scene still counts */
+static uint64_t picture_frame;      /* frame + 1 the game last drew a flashback picture in */
+
+void platform_picture_drawn(void) {
+    picture_frame = frame_count() + 1;
+}
+
+/* a flashback picture was drawn in one of the last few frames (the game draws every other one) */
+static int picture_shown(void) {
+    return picture_frame && frame_count() + 1 - picture_frame < 4;
+}
 
 int platform_3d_scene(void) {
-    return gte_projections() - proj_mark >= 32 || hold_3d > 0;
+    return (gte_projections() - proj_mark >= 32 || hold_3d > 0) && !picture_shown();
 }
 
 static int display_wide(void) {
     static int was_wide, blank;      /* blank: black was shown since the 3D stopped */
+    static int wait_y = -1, waited;  /* from 4:3: the display buffer shown when the 3D started */
     uint32_t n = gte_projections();
     GpuDisplay d;
     int wide;
@@ -1053,8 +1067,11 @@ static int display_wide(void) {
     else if (hold_3d > 0) hold_3d--;
     proj_mark = n;
     gpu_get_display(&d);
-    if (d.is_24bit) wide = 0;                           /* video */
+    if (!(hold_3d > 0 && was_wide == 0 && !picture_shown())) wait_y = -1;
+    else if (wait_y < 0) { wait_y = d.vram_y; waited = 0; }
+    if (d.is_24bit || picture_shown()) wide = 0;        /* video, flashback picture */
     else if (gpu_display_menu()) wide = 2;              /* a full-screen menu or the title screen */
+    else if (wait_y >= 0 && d.vram_y == wait_y && ++waited < 4) wide = 0;   /* 3D not shown yet */
     else if (hold_3d > 0) { wide = 1; blank = 0; }
     else if (was_wide != 1) wide = 0;                   /* not after a menu either ("Now Loading") */
     else if (display_dark(&d)) { wide = 1; blank = 1; }
