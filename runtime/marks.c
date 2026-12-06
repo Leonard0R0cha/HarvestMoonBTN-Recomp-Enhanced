@@ -477,6 +477,7 @@ static void spot_mark(CPU *c, int id, int lift, int above, int front, const char
 
 /* Saturday, in the house, and that day's advert not yet seen */
 static int tv_shopping_left(void) {
+    if (fridge_tv_day()) return !fridge_tv_seen();   /* the big fridge's advert that day (fridge.c) */
     if (MEM_R16(WEEKDAY) != SATURDAY || (int16_t)MEM_R16(AREA_KIND) != HOUSE_KIND) return 0;
     int owned = 0, seen = 0;
     for (int i = 0; i < TV_COUNT; i++) {

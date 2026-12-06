@@ -374,6 +374,35 @@ uint32_t egg_reach(uint32_t half, uint32_t item);       /* eggs picked up from w
 void x_look_end(void);
 int door_reach(CPU *c);                                /* X doors taken from wider (doorreach) */
 int door_box(uint32_t e, int32_t box[4]);              /* a door event's box, wider with doorreach */
+uint32_t fridge_menu_places(uint32_t n);                 /* fridge.c: the big fridge (bigfridge) */
+uint32_t fridge_menu_page(uint32_t base, uint32_t a);
+uint32_t fridge_menu_place(uint32_t a);
+void fridge_menu_tidied(void);
+uint32_t fridge_cook_tab_ok(uint32_t v);
+uint32_t fridge_cook_last_tab(uint32_t v);
+uint32_t fridge_cook_addr(uint32_t a);
+int fridge_tv_skip(void);
+uint32_t fridge_tv_state(uint32_t v);
+uint32_t fridge_tv_show(uint32_t v);
+int fridge_tv_seen_now(void);
+uint32_t fridge_phone_pick(uint32_t v);
+uint32_t fridge_phone_text(uint32_t a0, uint32_t s1);
+int fridge_phone_buy(CPU *c);
+void fridge_text_loaded(void);
+int fridge_zack_new(CPU *c);
+int fridge_zack_cond(CPU *c);
+void fridge_zack_start(uint32_t ev);
+int fridge_zack_give(CPU *c);
+void fridge_text_tick(void);
+void fridge_card_save(void);
+void fridge_card_load(void);
+int fridge_tv_day(void);
+int fridge_tv_seen(void);
+uint32_t fridge_page_digits(uint32_t v);
+uint32_t fridge_page_x(uint32_t x);
+uint32_t fridge_count_digits(uint32_t v, uint32_t n);
+uint32_t fridge_tab_digits(uint32_t v);
+uint32_t fridge_tab_x(uint32_t x);
 int ship_reach(CPU *c);                                /* a thrown item falling near a shipping bin */
 uint32_t sprite_spot_z(uint32_t z, uint32_t actor);    /* ... the yellow sprite off the chair */
 void p2_tick_end(void);
