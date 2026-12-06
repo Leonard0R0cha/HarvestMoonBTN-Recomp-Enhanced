@@ -261,6 +261,7 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "perspective")) g_cfg.perspective = atoi(val);
     else if (!strcmp(key, "sprite_depth")) {}   /* older ini files: always on now, with pgxp (--no-sprite-depth to compare) */
     else if (!strcmp(key, "crackfix")) g_cfg.crackfix = atoi(val);
+    else if (!strcmp(key, "smoothshading")) g_cfg.smoothshading = atoi(val);
     else if (!strcmp(key, "depthtest")) g_cfg.depthtest = atoi(val);
     else if (!strcmp(key, "precisecull")) g_cfg.precisecull = atoi(val);
     else if (!strcmp(key, "interp")) g_cfg.interp = atoi(val);
@@ -465,6 +466,7 @@ static void usage(void) {
            "  --perspective         perspective-correct textures (needs --pgxp)\n"
            "  --no-sprite-depth     2D objects keep one size (they scale with depth by default, with --pgxp)\n"
            "  --crackfix            close the cracks between models (about 1 ms a frame slower)\n"
+           "  --no-smoothshading    the game's own shading steps between 3D polygons (smoothed by default, with --pgxp)\n"
            "  --no-truecolor        shading in the console's 15-bit colour (in steps), not smooth\n"
            "  --widescreen W:H      wider 3D view, e.g. 16:9 (2D objects keep their shape with --upscale 2+)\n"
            "  --interp              in-between pictures: camera and 3D scenery at 60 fps (needs --pgxp)\n"
@@ -582,6 +584,7 @@ int main(int argc, char **argv) {
     g_cfg.shipreach = 1;
     g_cfg.shipfree = 1;
     g_cfg.depthtest = 1;
+    g_cfg.smoothshading = 1;
     for (int s = 0; s < 2; s++)
         for (int i = 0; i < CRT_PARAMS; i++) g_cfg.crt_param[s][i] = crt_params[s][i].def;
     g_cfg.crt_smooth = 1;
@@ -611,6 +614,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--no-sprite-depth")) g_cfg.sprite_depth = 0;
         else if (!strcmp(a, "--crackfix")) g_cfg.crackfix = 1;
         else if (!strcmp(a, "--no-crackfix")) g_cfg.crackfix = 0;
+        else if (!strcmp(a, "--smoothshading")) g_cfg.smoothshading = 1;
+        else if (!strcmp(a, "--no-smoothshading")) g_cfg.smoothshading = 0;
         else if (!strcmp(a, "--interp")) g_cfg.interp = 1;
         else if (!strcmp(a, "--no-interp")) g_cfg.interp = 0;
         else if (!strcmp(a, "--vsync")) g_cfg.vsync = 1;
@@ -798,6 +803,7 @@ int main(int argc, char **argv) {
 #endif
     platform_crt(g_cfg.crt);
     g_pgxp_cracks = g_cfg.pgxp && g_cfg.crackfix;   /* before: the upscaled copy gets what it needs */
+    g_smooth_shading = g_cfg.pgxp && g_cfg.smoothshading;
     {   /* the depth test: 0.2% (HMBTN_DEPTHTEST: another margin, for testing) */
         const char *e = getenv("HMBTN_DEPTHTEST");
         g_depth_margin = !g_cfg.pgxp ? 0.0 : e ? atof(e) : g_cfg.depthtest ? 0.002 : 0.0;

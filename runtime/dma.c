@@ -2,6 +2,7 @@
  * completion interrupt is raised exactly as the hardware would at the end of the transfer. */
 #include "psx.h"
 #include "gpu.h"
+#include "gte.h"
 #include "spu.h"
 
 typedef struct { uint32_t madr, bcr, chcr; } DmaChan;
@@ -38,6 +39,8 @@ int ja_dma_packet(uint32_t *w, uint32_t cnt, uint32_t page);
 static void gpu_list(uint32_t addr, const uint8_t *ram) {
     int guard = 0;
     uint32_t mode = 0xE1000000u;        /* the drawing mode last given (for g_ja_icons) */
+    if (g_smooth_shading && g_gpu_route != 2)  /* the game's GPU walks it (2: only the second view's) */
+        gpu_smooth_scan(addr, ram, gte_read_ctrl(26) & 0xFFFFu, (int32_t)gte_read_ctrl(24), (int32_t)gte_read_ctrl(25));
     for (;;) {
         uint32_t hdr, w;
         memcpy(&hdr, ram + (addr & 0x1FFFFC), 4);
