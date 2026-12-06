@@ -498,3 +498,122 @@ void mail_mark(CPU *c) {
     if (g_cfg.mailmark && MEM_R8(MAIL_QUEUE + 2) != 0xFF) spot_mark(c, MAILBOX, MAIL_LIFT, MAIL_ABOVE, 0, envelope, mail_done);
     if (g_cfg.tvmark && tv_shopping_left()) spot_mark(c, TV_SPOT, TV_LIFT, TV_ABOVE, 1, tv, tv_done);
 }
+
+/* The egg's quality on its picture (eggmarks). The three eggs are items of their own (290 normal,
+ * 291 good, 292 excellent: their descriptions 05-0290..0292) with the same picture, and they never
+ * pile together, so a small badge with the quality's first letter goes on the picture's top left
+ * corner: grey, blue, gold. The letters follow the game's language (pt N B O, de N G A, es N B E,
+ * the others N G E).
+ *   The storage menus (cabinet, fridge, the hands and rucksack beside them: 800F889C draws a place,
+ *   s2 its 6 bytes, s0 the slot * 16 into the places' x / y at 80126E54) right after the picture
+ *   (800F8974), and the rucksack's window (Triangle: 800FB510, s2 the 6 bytes, s0 / s1 the x / y)
+ *   right after the picture (800FB5B0). In the menu's ordering table (*(*(8005E3C0) + 216)), one entry
+ *   before the pictures' and the count's (+88), so it is drawn over them. The badges use the animals'
+ *   marks' VRAM and palette, never drawn with a menu open. */
+#define EGG_FIRST 290
+#define EGG_LAST 292
+#define BADGE 9
+#define MENU_XY 0x80126E54u
+#define MENU_OT_AT 216
+#define MENU_OT_ENTRY 84
+
+static const char *const badge_letters[][3] = {
+    { "N", "B", "O" },              /* pt: normal, boa, ótima */
+    { "N", "G", "A" },              /* de: normale, gute, ausgezeichnete */
+    { "N", "B", "E" },              /* es: normal, buena, excelente */
+    { "N", "G", "E" },              /* en and the others: normal, good, excellent */
+};
+
+static const struct { char ch; const char *rows[5]; } letter_art[] = {
+    { 'N', { "#...#", "##..#", "#.#.#", "#..##", "#...#" } },
+    { 'B', { "####.", "#...#", "####.", "#...#", "####." } },
+    { 'O', { ".###.", "#...#", "#...#", "#...#", ".###." } },
+    { 'G', { ".####", "#....", "#..##", "#...#", ".###." } },
+    { 'E', { "#####", "#....", "####.", "#....", "#####" } },
+    { 'A', { ".###.", "#...#", "#####", "#...#", "#...#" } },
+};
+
+static const char *const *letter_rows(char ch) {
+    for (size_t i = 0; i < sizeof letter_art / sizeof letter_art[0]; i++)
+        if (letter_art[i].ch == ch) return letter_art[i].rows;
+    return letter_art[0].rows;
+}
+
+static void send_badges(void) {
+    static uint64_t sent[3] = { ~0ull, ~0ull, ~0ull };
+    static uint16_t px[ICON][3 * CELL / 4];
+    static int ready;
+    int s = g_machine ? 2 : g_view2_run ? 1 : 0;
+    if (sent[s] == frame_count()) return;
+    sent[s] = frame_count();
+    if (!made) make_icons();
+    if (!ready) {
+        const char *lang = GAME_LANG_CODE;
+        int set = !strcmp(lang, "pt") ? 0 : !strcmp(lang, "de") ? 1 : !strcmp(lang, "es") ? 2 : 3;
+        static const char fill[3] = { 'm', 'U', 'y' }, ink[3] = { 'w', 'w', '#' };
+        for (int q = 0; q < 3; q++) {
+            const char *const *rows = letter_rows(badge_letters[set][q][0]);
+            for (int y = 0; y < BADGE; y++)
+                for (int x = 0; x < BADGE; x++) {
+                    int edge = x == 0 || y == 0 || x == BADGE - 1 || y == BADGE - 1;
+                    int corner = (x == 0 || x == BADGE - 1) && (y == 0 || y == BADGE - 1);
+                    char ch = corner ? '.' : edge ? '#' : fill[q];
+                    if (x >= 2 && x < 7 && y >= 2 && y < 7 && rows[y - 2][x - 2] == '#') ch = ink[q];
+                    int at = q * CELL + x;
+                    px[y][at / 4] |= (uint16_t)(colour_of(ch) << (at % 4 * 4));
+                }
+        }
+        ready = 1;
+    }
+    const int w = 3 * CELL / 4;
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)VRAM_Y << 16 | VRAM_X);
+    gpu_write_gp0((uint32_t)ICON << 16 | (uint32_t)w);
+    for (int y = 0; y < ICON; y++)
+        for (int x = 0; x < w; x += 2)
+            gpu_write_gp0(px[y][x] | (uint32_t)px[y][x + 1] << 16);
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)CLUT_Y << 16 | CLUT_X);
+    gpu_write_gp0(1u << 16 | 16);
+    for (int i = 0; i < 16; i += 2)
+        gpu_write_gp0(clut[i] | (uint32_t)clut[i + 1] << 16);
+}
+
+/* the badge of the item at place e over the picture drawn at x, y */
+static void egg_badge(CPU *c, uint32_t e, int x, int y) {
+    if (!g_cfg.eggmarks) return;
+    int16_t item = (int16_t)MEM_R16(e);
+    if (item < EGG_FIRST || item > EGG_LAST) return;
+    uint32_t base = MEM_R32(c->r[28] + 332);
+    uint32_t end = MEM_R32(base + 300) + MEM_R32(base + 296);
+    if (MEM_R32(PRIM_AT) + PRIM_SIZE + 64 > end) return;
+    uint32_t regs[32], hi = c->hi, lo = c->lo;
+    memcpy(regs, c->r, sizeof regs);
+    send_badges();
+    uint32_t ot = MEM_R32(MEM_R32(GFX) + MENU_OT_AT) + MENU_OT_ENTRY;
+    uint32_t p = call4(c, ALLOC_AT, PRIM_SIZE, 0, 0, 0);
+    MEM_W32(p, 5u << 24 | (MEM_R32(ot) & 0xFFFFFFu));
+    MEM_W32(ot, (MEM_R32(ot) & 0xFF000000u) | (p & 0xFFFFFFu));
+    MEM_W32(p + 4, DRAW_MODE);
+    MEM_W32(p + 8, 0x64808080u);
+    MEM_W32(p + 12, (uint32_t)(uint16_t)y << 16 | (uint16_t)x);
+    uint32_t u = (uint32_t)(VRAM_X - PAGE_X) * 4 + (uint32_t)((item - EGG_FIRST) * CELL);
+    MEM_W32(p + 16, (uint32_t)(CLUT_Y << 6 | CLUT_X >> 4) << 16 | (uint32_t)VRAM_Y << 8 | u);
+    MEM_W32(p + 20, (uint32_t)BADGE << 16 | BADGE);
+    HUD_BEGIN();
+    SPRITE_TAG(p + 12);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+}
+
+/* 800F8974: a place of the storage menus, its picture just drawn */
+void egg_mark_menu(CPU *c) {
+    uint32_t at = MENU_XY + c->r[16];
+    egg_badge(c, c->r[18], (int16_t)MEM_R16(at), (int16_t)MEM_R16(at + 2));
+}
+
+/* 800FB5B0: a place of the rucksack's window, its picture just drawn */
+void egg_mark_window(CPU *c) {
+    egg_badge(c, c->r[18], (int16_t)MEM_R16(c->r[16]), (int16_t)MEM_R16(c->r[17]));
+}

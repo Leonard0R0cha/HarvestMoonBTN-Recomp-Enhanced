@@ -310,6 +310,8 @@ void bell_through(CPU *c);
 void animal_marks(CPU *c);                       /* marks.c: the cares left over the animals */
 void horse_talked(CPU *c);                       /* marks.c: the day the horse was talked to */
 void mail_mark(CPU *c);                          /* marks.c: an envelope over the mailbox */
+void egg_mark_menu(CPU *c);                      /* marks.c: the egg's quality on its picture (eggmarks) */
+void egg_mark_window(CPU *c);
 int bell_walker(uint32_t rec);                   /* an animal the bell leads: its number, else -1 */
 uint32_t jukebox_song(uint32_t song);            /* jukebox.c: the farm's music, as chosen (F7) */
 uint32_t sprite_talked(CPU *c, uint32_t flags);  /* sprites.c: the sprites hired through the Chef */
