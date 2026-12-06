@@ -536,7 +536,7 @@ MODULE_SITE_HOOKS = {
     # open the whole game's things (runtime/p2.c)
     # the summary page's farm score (800FB908): v0 is the sum just before it is stored at
     # 800FBDF0; the Power Berries and the Mystic Berry are added (runtime/fixes.c)
-    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'p2_tick_end();',
+    'GF_FARM': {0x800C41C8: 'quick_bag_filter();', 0x800C1874: 'ship_bin_tick(c); p2_tick_end();',
                 0x800FBDEC: 'R[2] = farm_score_berries(R[2]);',
                 # an area's things to look at are in place (800BCF54, after its jal at 800BD0B0):
                 # the first house's pile of boxes opens the cabinet (runtime/fixes.c)
@@ -654,10 +654,10 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   # wider for the player's look (runtime/fixes.c)
                                   0x800BDCE8: 'if (door_reach(c)) return;',
                                   # trading between the farmers in the storage menus (runtime/p2.c)
-                                  0x800F7D34: 'if (p2_trade_move(c)) return; if (bag_stack_move(c)) return;',
+                                  0x800F7D34: 'if (p2_trade_move(c)) return; if (bag_stack_move(c)) return; if (ship_bin_move(c)) return;',
                                   # piles in the rucksack: its window's moves (Triangle) (runtime/fixes.c)
                                   0x800FB120: 'if (bag_stack_window(c)) return;',
-                                  0x800D57A4: 'if (p2_trade_kind(c)) return;',
+                                  0x800D57A4: 'if (p2_trade_kind(c)) return; if (ship_bin_kind(c)) return;',
                                   # what bumps into the player (animals) bumps into the second farmer too
                                   0x800BE4A8: 'if (p2_bump(c)) return;',
                                   # an item's picture: not the area's copy when its halves are on two
@@ -785,6 +785,14 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800CB674: 'R[2] = bag_stack_full(c, R[2])
                                      0x800F89EC: 'R[2] = bag_stack_menu_number(R[2], R[18]);',
                                      0x800FB5BC: 'R[2] = bag_stack_window_number(R[2], R[18]);'})
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
+# The shipping bin that opens (shipopen, runtime/shipbin.c; site hooks run after their instruction):
+# an item shipped (800F3BCC: the bin's gold stored at 800F3C3C), one put in the basket (800F3E44:
+# its gold stored at 800F3E94), the basket into the bin (entry of 800F3EF0) and the X action with
+# nothing to do (800C7AC0's v0 = 0 at 800C8314: the bin's menu opens)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800F3C3C: 'ship_bin_shipped(c);',
+                                     0x800F3E94: 'ship_bin_basket(c);',
+                                     0x800C8314: 'if (ship_bin_open(c)) R[2] = 1;'})
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3EF0] = 'ship_bin_basket_in();'
 MODULE_TEXT_HOOKS = {'saveload': (0x8001AC10, 'R[6] = memcard_text(R[6]);')}
 
 

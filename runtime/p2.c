@@ -578,6 +578,10 @@ static void trade_vram_back(void) {
     }
 }
 
+/* the same for the shipping bin's menu (shipbin.c) */
+void p2_menu_vram_keep(void) { trade_vram_keep(0); }
+void p2_menu_vram_back(void) { trade_vram_back(); }
+
 /* opens the storage's menu for the farmer in the player's place, as 800F6778 opens the cabinet's
  * and the X action (800C7AC0) marks the menu open */
 static void trade_open(CPU *c, uint32_t sp, int kind) {

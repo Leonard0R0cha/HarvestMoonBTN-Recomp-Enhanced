@@ -382,6 +382,16 @@ void x_look_end(void);
 int door_reach(CPU *c);                                /* X doors taken from wider (doorreach) */
 int door_box(uint32_t e, int32_t box[4]);              /* a door event's box, wider with doorreach */
 int ship_reach(CPU *c);                                /* a thrown item falling near a shipping bin */
+int ship_bin_at(CPU *c, int32_t x, int32_t y, int32_t z);  /* a shipping bin's top at that point */
+void ship_bin_shipped(CPU *c);                         /* the shipping bin that opens (shipopen, shipbin.c) */
+void ship_bin_basket(CPU *c);
+void ship_bin_basket_in(void);
+int ship_bin_open(CPU *c);
+int ship_bin_move(CPU *c);
+int ship_bin_kind(CPU *c);
+void ship_bin_tick(CPU *c);
+void p2_menu_vram_keep(void);                         /* p2.c: the storage menus' corner of VRAM outside */
+void p2_menu_vram_back(void);
 uint32_t sprite_spot_z(uint32_t z, uint32_t actor);    /* ... the yellow sprite off the chair */
 void p2_tick_end(void);
 int p2_faint_skipped(void);
