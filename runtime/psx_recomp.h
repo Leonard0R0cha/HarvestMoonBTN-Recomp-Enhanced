@@ -372,6 +372,13 @@ void build_card_save(void);
 void build_card_load(void);      /* fixes.c: the greenhouse stands through the storms */
 uint32_t bulk_feed_most(CPU *c, uint32_t most);   /* ... and fodder / chicken feed up to 999 */
 uint32_t egg_reach(uint32_t half, uint32_t item);       /* eggs picked up from wider (eggreach) */
+uint32_t bag_stack_full(CPU *c, uint32_t last);        /* piles in the rucksack (bagstack) */
+uint32_t bag_stack_put(CPU *c, uint32_t places);
+void bag_stack_take(CPU *c);
+int bag_stack_move(CPU *c);
+uint32_t bag_stack_menu_number(uint32_t kind, uint32_t e);
+int bag_stack_window(CPU *c);
+uint32_t bag_stack_window_number(uint32_t kind, uint32_t e);
 void x_look_end(void);
 int door_reach(CPU *c);                                /* X doors taken from wider (doorreach) */
 int door_box(uint32_t e, int32_t box[4]);              /* a door event's box, wider with doorreach */
@@ -383,6 +390,7 @@ int p2_sfx_quiet(void);
 extern int g_sfx_quiet;
 int p2_thrown(CPU *c);
 int p2_trade_move(CPU *c);
+int p2_trading(void);
 int p2_trade_kind(CPU *c);
 int p2_bump(CPU *c);
 uint32_t p2_x_target(uint32_t kind);

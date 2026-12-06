@@ -683,21 +683,34 @@ static int is_food(int16_t item) {
     return (f & 0xF0000000u) == FOOD_FLAGS;
 }
 
-/* how many more of the item the rucksack and the fridge take; with put, puts that many there */
+static int stacks_in_bag(int16_t item);
+#define STACK_MOST 99
+
+/* how many more of the item the rucksack and the fridge take; with put, puts that many there (with
+ * bagstack the rucksack's places hold up to 99: first the item's own places, then the empty ones) */
 static int bulk_room(CPU *c, int16_t item, int put) {
-    int room = 0, places = 2 << MEM_R16(BAG_SIZE);
-    for (int i = 0; i < places; i++) {
-        uint32_t e = BAG_ITEMS + (uint32_t)i * 6;
-        if (MEM_R16(e)) continue;
-        room++;
-        if (put > 0) {
-            game_call(c, ITEM_PICTURE, (uint32_t)(int32_t)item, 0, 0, 0);
-            MEM_W16(e, (uint16_t)item);
-            MEM_W16(e + 2, 0);
-            MEM_W16(e + 4, 1);
-            put--;
+    int room = 0, places = 2 << MEM_R16(BAG_SIZE), stack = stacks_in_bag(item);
+    for (int pass = stack ? 0 : 1; pass < 2; pass++)
+        for (int i = 0; i < places; i++) {
+            uint32_t e = BAG_ITEMS + (uint32_t)i * 6;
+            int16_t id = (int16_t)MEM_R16(e);
+            if (pass == 0 ? id != item : id != 0) continue;
+            int had = pass == 0 ? (int16_t)MEM_R16(e + 4) : 0;
+            if (had < 1 && pass == 0) had = 1;
+            int n = stack ? STACK_MOST - had : 1;
+            if (n <= 0) continue;
+            room += n;
+            if (put > 0) {
+                if (n > put) n = put;
+                if (pass == 1) {
+                    game_call(c, ITEM_PICTURE, (uint32_t)(int32_t)item, 0, 0, 0);
+                    MEM_W16(e, (uint16_t)item);
+                    MEM_W16(e + 2, 0);
+                }
+                MEM_W16(e + 4, (uint16_t)(had + n));
+                put -= n;
+            }
         }
-    }
     if (!MEM_R16(HAS_KITCHEN) || !is_food(item)) return room;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < 64; i++) {
@@ -986,4 +999,299 @@ uint32_t season_icon_x(CPU *c, uint32_t season, uint32_t x) {
 /* a2 of the name's call (80023530) */
 uint32_t season_name_x(uint32_t season, uint32_t x) {
     return season < 4 && season_xs[season] ? (uint32_t)(season_xs[season] + 12) : x;
+}
+
+/* Stacks in the rucksack (bagstack). Each place of the rucksack is 6 bytes like the cabinet's and the
+ * fridge's (the item, 0, how many), saved as they are; the game keeps 1 there for every item that
+ * piles only in storage (byte +2 of the item's 40 in 8006C858: 0 piles in storage, 1 never, 2 piles
+ * everywhere, the seeds). With bagstack those pile up to 99 in a place of the rucksack too; the
+ * hands hold one.
+ *   R2 with something held puts it at the rucksack's last place (800CB618 asks whether that place is
+ *   free, 800CB674; at the end of the animation 800C6328 copies the hands there): an item with a pile
+ *   of its own that is not full goes on the pile. R2 with empty hands takes the first place whole
+ *   (800C9DE8, back at 800C8F44): one stays in the hands, the rest goes back to the first place.
+ *   The storage menus (cabinet, fridge: 800F7D34 moves between two places, a0 / a2 the slot and page
+ *   from, a1 / a3 to; slot 0 the hands, 1-8 the rucksack, 9-16 the storage's page; 800F82FC the
+ *   place's 6 bytes; answer 1 done): a pile from the storage comes to an empty place of the rucksack
+ *   whole (the game takes one), the same item joins a pile in the rucksack, piles swap with the
+ *   storage and within the rucksack; to the empty hands one comes out of a pile (never a pile). The number is
+ *   drawn on the rucksack's places too (800F89EC: the place's kind, 2 the storage's, which shows it).
+ *   The rucksack's window (Triangle; 800FB120 moves, a0 / a1 the slots, 800FB4B0 the place; answer 0
+ *   done): a pile gives one to the empty hands, joins its own item, swaps within the rucksack; the
+ *   number is drawn for piles (800FB5BC: the item's kind, 2 shows it). */
+#define HAND_ITEM 0x80071A8Au
+#define BAG_PLACES_END (BAG_ITEMS + 8u * 6u)
+#define MENU_PLACE 0x800F82FCu
+#define MENU_MOVING 0x800F9174u     /* before a move of the storage menus: the carried pictures (5th at sp+16) */
+#define MENU_STORAGE 0x80126E40u
+#define STORAGE_OF 0x800D57A4u
+#define WINDOW_PLACE 0x800FB4B0u
+
+static int stack_kind(int16_t item) {
+    return (int8_t)MEM_R8(MEM_R32(ITEMS_TABLE) + (uint32_t)item * 40 + 2);
+}
+
+static int carriable(int16_t item) {
+    return (int32_t)MEM_R32(MEM_R32(ITEMS_TABLE) + (uint32_t)item * 40 + 24) < 0;
+}
+
+static int stacks_in_bag(int16_t item) {
+    return g_cfg.bagstack && item > 0 && stack_kind(item) == 0;
+}
+
+static int in_bag(uint32_t e) { return e >= BAG_ITEMS && e < BAG_PLACES_END; }
+static int carried_item(uint32_t e) { return e == HAND_ITEM || in_bag(e); }
+
+static int how_many(uint32_t e) {
+    int n = (int16_t)MEM_R16(e + 4);
+    return n < 1 ? 1 : n;
+}
+
+static int is_pile(uint32_t e) { return stacks_in_bag((int16_t)MEM_R16(e)) && how_many(e) >= 2; }
+
+static void place_clear(uint32_t e) {
+    MEM_W16(e, 0);
+    MEM_W16(e + 2, 0);
+    MEM_W16(e + 4, 0);
+}
+
+static void place_swap(uint32_t a, uint32_t b) {
+    for (uint32_t i = 0; i < 6; i += 2) {
+        uint32_t v = MEM_R16(a + i);
+        MEM_W16(a + i, MEM_R16(b + i));
+        MEM_W16(b + i, v);
+    }
+}
+
+/* The pictures of what is carried (800A0494: 9 ids of tools, then 9 of items; 800D6A94 registers an
+ * id and loads its picture, 800D666C takes one entry of it out): one entry for each place that holds
+ * the item, the game's own count (a thing shipped, eaten or given takes one out). A pile is one place:
+ * one out of it to the hands needs an entry more, one onto it an entry less; without that, the pile's
+ * own entry went with the first one used (an invisible pile) and the hands' stayed (the list full, new
+ * things invisible). After each move of a pile the item's entries are made as many as its places */
+#define PICTURES 0x800A0494u
+#define PICTURES_N 9
+#define PICTURE_OUT 0x800D666Cu
+#define ITEM_GROUP 0x800D5750u
+
+static uint32_t pictures_of(CPU *c, int16_t item) {
+    uint32_t k = game_call(c, ITEM_GROUP, (uint32_t)(int32_t)item, 0, 0, 0);
+    return PICTURES + (k == 2 ? 1u : k) * PICTURES_N * 2;
+}
+
+static int pictures_count(uint32_t list, int16_t item) {
+    int n = 0;
+    for (int i = 0; i < PICTURES_N; i++) n += (int16_t)MEM_R16(list + (uint32_t)i * 2) == item;
+    return n;
+}
+
+static int carried_places(int16_t item) {
+    int n = (int16_t)MEM_R16(HAND_ITEM) == item;
+    for (int i = 0; i < 8; i++) n += (int16_t)MEM_R16(BAG_ITEMS + (uint32_t)i * 6) == item;
+    return n;
+}
+
+static void pictures_balance(CPU *c) {
+    int16_t ids[9];
+    int n = 0;
+    for (int i = -1; i < 8; i++) {
+        int16_t id = (int16_t)MEM_R16(i < 0 ? HAND_ITEM : BAG_ITEMS + (uint32_t)i * 6);
+        int seen = 0;
+        for (int k = 0; k < n; k++) seen |= ids[k] == id;
+        if (id > 0 && !seen) ids[n++] = id;
+    }
+    for (int k = 0; k < n; k++) {       /* too many first: their room goes to the missing */
+        uint32_t list = pictures_of(c, ids[k]);
+        for (int have = pictures_count(list, ids[k]); have > carried_places(ids[k]); have--)
+            game_call(c, PICTURE_OUT, (uint32_t)(int32_t)ids[k], 0, 0, 0);
+    }
+    for (int k = 0; k < n; k++) {
+        uint32_t list = pictures_of(c, ids[k]);
+        for (int have = pictures_count(list, ids[k]); have < carried_places(ids[k]); have++) {
+            if (pictures_count(list, 0) == 0) {     /* full: out with one of a thing not carried */
+                int16_t out = 0;
+                for (int i = 0; i < PICTURES_N && !out; i++) {
+                    int16_t r = (int16_t)MEM_R16(list + (uint32_t)i * 2);
+                    if (r > 0 && !carried_places(r)) out = r;
+                }
+                if (!out) break;
+                game_call(c, PICTURE_OUT, (uint32_t)(int32_t)out, 0, 0, 0);
+            }
+            game_call(c, ITEM_PICTURE, (uint32_t)(int32_t)ids[k], 0, 0, 0);
+        }
+    }
+}
+
+/* from's onto to's (the same item) up to 99; what does not fit stays in from */
+static void pile_join(uint32_t from, uint32_t to) {
+    int n = how_many(to) + how_many(from);
+    if (n > STACK_MOST) {
+        MEM_W16(to + 4, STACK_MOST);
+        MEM_W16(from + 4, (uint16_t)(n - STACK_MOST));
+    } else {
+        MEM_W16(to + 4, (uint16_t)n);
+        place_clear(from);
+    }
+}
+
+/* the rucksack's place (of the player's struct p) whose pile takes one more of what the hands hold */
+static uint32_t pile_for_hand(uint32_t p) {
+    int16_t item = (int16_t)MEM_R16(p + 0x8A);
+    if (!stacks_in_bag(item)) return 0;
+    int places = 2 << MEM_R16(p + 0x1E);
+    for (int i = 0; i < places && i < 8; i++) {
+        uint32_t e = p + 0xC0 + (uint32_t)i * 6;
+        if ((int16_t)MEM_R16(e) == item && how_many(e) < STACK_MOST) return e;
+    }
+    return 0;
+}
+
+/* 800CB674 (v0 the rucksack's last place; s0 the player): full, but a pile takes it */
+uint32_t bag_stack_full(CPU *c, uint32_t last) {
+    if (!last || !g_cfg.bagstack) return last;
+    return pile_for_hand(c->r[16]) ? 0 : last;
+}
+
+/* 800C6328 (v0 the rucksack's places, s1 the player): the hands go to place v0 - 1, then are
+ * emptied. Onto a pile: -8 makes that copy the hands onto themselves */
+uint32_t bag_stack_put(CPU *c, uint32_t places) {
+    if (!g_cfg.bagstack) return places;
+    uint32_t e = pile_for_hand(c->r[17]);
+    if (!e) return places;
+    MEM_W16(e + 4, (uint16_t)(how_many(e) + 1));
+    int16_t item = (int16_t)MEM_R16(c->r[17] + 0x8A);
+    if (pictures_count(pictures_of(c, item), item) > 1)    /* the hands are emptied next */
+        game_call(c, PICTURE_OUT, (uint32_t)(int32_t)item, 0, 0, 0);
+    return (uint32_t)-8;
+}
+
+/* 800C8F44 (s0 the player): R2 took the rucksack's first place into the empty hands */
+void bag_stack_take(CPU *c) {
+    uint32_t p = c->r[16], hand = p + 0x8A, bag = p + 0xC0;
+    if (!is_pile(hand)) return;
+    int k = 0;
+    while (k < 7 && MEM_R16(bag + (uint32_t)k * 6)) k++;
+    if (MEM_R16(bag + (uint32_t)k * 6)) return;
+    for (int i = k; i > 0; i--)
+        for (uint32_t j = 0; j < 6; j += 2)
+            MEM_W16(bag + (uint32_t)i * 6 + j, MEM_R16(bag + (uint32_t)(i - 1) * 6 + j));
+    MEM_W16(bag, MEM_R16(hand));
+    MEM_W16(bag + 2, MEM_R16(hand + 2));
+    MEM_W16(bag + 4, (uint16_t)(how_many(hand) - 1));
+    MEM_W16(hand + 4, 1);
+    if (p == 0x80071A00u) pictures_balance(c);
+}
+
+/* the place's kind in the storage menus: 0 the hands, 1 the rucksack, 2 the storage */
+static int menu_kind(int32_t slot) { return slot == 0 ? 0 : slot < 9 ? 1 : 2; }
+
+static void menu_moving(CPU *c, uint32_t from, int32_t fs, uint32_t to, int32_t ts, uint32_t swap) {
+    MEM_W32(c->r[29] - 0x80u + 16u, swap);
+    game_call(c, MENU_MOVING, from, (uint32_t)fs, to, (uint32_t)ts);
+}
+
+static int stack_move(CPU *c) {
+    int32_t fs = (int32_t)c->r[4], ts = (int32_t)c->r[5];
+    int16_t fp = (int16_t)c->r[6], tp = (int16_t)c->r[7];
+    if (fs == ts && fp == tp) return 0;
+    uint32_t from = game_call(c, MENU_PLACE, (uint32_t)fs, (uint32_t)(int32_t)fp, 0, 0);
+    uint32_t to = game_call(c, MENU_PLACE, (uint32_t)ts, (uint32_t)(int32_t)tp, 0, 0);
+    int fk = menu_kind(fs), tk = menu_kind(ts);
+    if ((fk < 2 && !carried_item(from)) || (tk < 2 && !carried_item(to))) return 0;   /* the tools' */
+    int16_t a = (int16_t)MEM_R16(from), b = (int16_t)MEM_R16(to);
+    if (!a) return 0;
+    if (tk == 0) {                      /* one of a pile of the rucksack to the empty hands */
+        if (fk != 1 || b || !is_pile(from)) return 0;   /* else the game's (never a pile) */
+        MEM_W16(to, (uint16_t)a);
+        MEM_W16(to + 2, MEM_R16(from + 2));
+        MEM_W16(to + 4, 1);
+        MEM_W16(from + 4, (uint16_t)(how_many(from) - 1));
+        c->r[2] = 1;
+        return 1;
+    }
+    if (!b) {                           /* a pile from the storage to an empty place of the rucksack */
+        if (tk != 1 || fk != 2 || !is_pile(from) || !carriable(a)) return 0;
+        menu_moving(c, from, fs, to, ts, 0);
+        for (uint32_t j = 0; j < 6; j += 2) MEM_W16(to + j, MEM_R16(from + j));
+        place_clear(from);
+        c->r[2] = 1;
+        return 1;
+    }
+    if (a == b) {                       /* onto a pile of the rucksack */
+        if (tk != 1 || !stacks_in_bag(a)) return 0;
+        if (how_many(to) >= STACK_MOST) { c->r[2] = 0; return 1; }
+        pile_join(from, to);
+        c->r[2] = 1;
+        return 1;
+    }
+    if (!is_pile(from) && !is_pile(to)) return 0;   /* the game's own swap */
+    if (fk == 0 || (fk == 2 && tk == 2)) return 0;  /* a pile to the hands: the game says no */
+    for (int k = 0; k < 2; k++) {       /* each goes where the other was */
+        int16_t it = k ? b : a;
+        int kind = k ? fk : tk;
+        if (kind == 1 && !carriable(it)) { c->r[2] = 0; return 1; }
+        if (kind == 2 && game_call(c, STORAGE_OF, (uint32_t)(int32_t)it, 0, 0, 0) != MEM_R32(MENU_STORAGE)) {
+            c->r[2] = 0;
+            return 1;
+        }
+    }
+    menu_moving(c, from, fs, to, ts, 1);
+    place_swap(from, to);
+    c->r[2] = 1;
+    return 1;
+}
+
+/* entry of 800F7D34 */
+int bag_stack_move(CPU *c) {
+    if (!g_cfg.bagstack || p2_trading()) return 0;
+    if (!stack_move(c)) return 0;
+    pictures_balance(c);
+    return 1;
+}
+
+/* 800F89EC (v0 the place's kind, s2 its 6 bytes): a pile of the rucksack shows its number */
+uint32_t bag_stack_menu_number(uint32_t kind, uint32_t e) {
+    return kind == 1 && in_bag(e) && is_pile(e) ? 2 : kind;
+}
+
+static int stack_window(CPU *c) {
+    uint32_t fs = c->r[4], ts = c->r[5];
+    if (fs == ts) return 0;
+    uint32_t from = game_call(c, WINDOW_PLACE, fs, 0, 0, 0), to = game_call(c, WINDOW_PLACE, ts, 0, 0, 0);
+    if (!carried_item(from) || !carried_item(to)) return 0;
+    int16_t a = (int16_t)MEM_R16(from), b = (int16_t)MEM_R16(to);
+    if (!a) return 0;
+    if (!b) {                           /* a pile gives one to the empty hands */
+        if (to != HAND_ITEM || !is_pile(from)) return 0;
+        MEM_W16(to, (uint16_t)a);
+        MEM_W16(to + 2, MEM_R16(from + 2));
+        MEM_W16(to + 4, 1);
+        MEM_W16(from + 4, (uint16_t)(how_many(from) - 1));
+        c->r[2] = 0;
+        return 1;
+    }
+    if (a == b) {                       /* onto a pile of the rucksack */
+        if (to == HAND_ITEM || !stacks_in_bag(a)) return 0;
+        if (how_many(to) >= STACK_MOST) { c->r[2] = 1; return 1; }
+        pile_join(from, to);
+        c->r[2] = 0;
+        return 1;
+    }
+    if (!is_pile(from) && !is_pile(to)) return 0;
+    if (from == HAND_ITEM || to == HAND_ITEM) return 0;     /* no pile in the hands: the game says no */
+    place_swap(from, to);
+    c->r[2] = 0;
+    return 1;
+}
+
+/* entry of 800FB120 (the rucksack's window) */
+int bag_stack_window(CPU *c) {
+    if (!g_cfg.bagstack || !stack_window(c)) return 0;
+    pictures_balance(c);
+    return 1;
+}
+
+/* 800FB5BC (v0 the item's pile kind, s2 its 6 bytes): a pile of the rucksack shows its number */
+uint32_t bag_stack_window_number(uint32_t kind, uint32_t e) {
+    return kind == 0 && in_bag(e) && is_pile(e) ? 2 : kind;
 }

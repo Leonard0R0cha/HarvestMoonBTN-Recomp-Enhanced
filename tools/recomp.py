@@ -654,7 +654,9 @@ MODULE_ENTRY_HOOKS = {'saveload': {0x80136990: 'if (memcard_slot_auto()) { R[2] 
                                   # wider for the player's look (runtime/fixes.c)
                                   0x800BDCE8: 'if (door_reach(c)) return;',
                                   # trading between the farmers in the storage menus (runtime/p2.c)
-                                  0x800F7D34: 'if (p2_trade_move(c)) return;',
+                                  0x800F7D34: 'if (p2_trade_move(c)) return; if (bag_stack_move(c)) return;',
+                                  # piles in the rucksack: its window's moves (Triangle) (runtime/fixes.c)
+                                  0x800FB120: 'if (bag_stack_window(c)) return;',
                                   0x800D57A4: 'if (p2_trade_kind(c)) return;',
                                   # what bumps into the player (animals) bumps into the second farmer too
                                   0x800BE4A8: 'if (p2_bump(c)) return;',
@@ -778,6 +780,15 @@ MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x
 # of the branch after the rand(10) of 800CFA48) and the dog itself (object 347, 800CE744)
 MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
+# Piles in the rucksack (bagstack, runtime/fixes.c; site hooks run after their instruction): R2's
+# "is the last place free" (800CB674) and its copy of the hands there (800C6328), R2 taking the
+# first place (back from 800C9DE8 at 800C8F44), and the number drawn on a place of the storage menus
+# (800F89EC, v0 its kind) and of the rucksack's window (800FB5BC, v0 the item's pile kind)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800CB674: 'R[2] = bag_stack_full(c, R[2]);',
+                                     0x800C6328: 'R[2] = bag_stack_put(c, R[2]);',
+                                     0x800C8F44: 'bag_stack_take(c);',
+                                     0x800F89EC: 'R[2] = bag_stack_menu_number(R[2], R[18]);',
+                                     0x800FB5BC: 'R[2] = bag_stack_window_number(R[2], R[18]);'})
 # ... and the texts those screens show (delay slot of each jal 8001AC10, the message box)
 MODULE_TEXT_HOOKS = {'saveload': (0x8001AC10, 'R[6] = memcard_text(R[6]);')}
 
