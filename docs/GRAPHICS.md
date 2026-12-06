@@ -461,6 +461,10 @@ size and the 16-bit texels (FNV-1a, 64 bits):
 
 - a quad tagged with a sprite anchor (sprite quads at projected points; recorded whenever upscaling
   and PGXP, widescreen or a pack is on): its UV box, smallest to largest UV, both included;
+- a flat 2D quad (no tag, and with `pgxp` no corner projected by the GTE: the title screen's flowers,
+  horse, dog and sleeping farmer, its pointer; the HUD's quads), or a quad the widescreen squeeze tags
+  as HUD: its UV box the same way. Without `pgxp` such quads can't be told from the 3D world's, and
+  stay as they are;
 - a textured rectangle: its `w × h` texels from its UV (not flipped ones, see the limits).
 
 The same picture gets the same key wherever it is in VRAM, with whichever palette row holds its
@@ -482,7 +486,7 @@ title screen's pictures.
 3. Play with `texturepack = 1`. The images are read when the game starts; the log says how many.
    **Ctrl+R** reads the pack's folders again while playing (the 3D pack's and the portraits' too):
    an image saved since, or new, is shown from the next picture, so a pack can be drawn with the game
-   beside it. Only files whose time or size changed are read again; a message says how many images
+   beside it. Only files whose contents changed are read again; a message says how many images
    there are. It happens between pictures, once the drawing threads and the in-between pictures are
    done; then the GPU's and Vulkan's caches of pack images start again (`g_texpack_gen`). The images
    before aren't freed (a picture being shown may still use them): a few MB per reload of a big pack.
@@ -589,6 +593,18 @@ replacement shows every one of its columns.
 semi-transparent, like the shadows. A dump that kept the bit (as alpha) would look half see-through
 in every image editor. So the images carry colour and transparency only, and a replaced pixel takes
 bit 15 from the texture's own texel under it: the shadows stay see-through, with or without a pack.
+Vulkan does the same in its shader (`primitive.frag`: the image's colour, the texel's alpha); before,
+it took the image's own alpha, so on a semi-transparent polygon every replaced pixel blended (the
+summit's far hills, whose see-through texels are only their top rows, came out dark and hazy).
+Except a 3D image with alpha of its own (any pixel neither opaque nor wholly see-through) on a
+polygon the game draws opaque or half mixed (blend mode 0): there that alpha alone decides, opaque
+where the image is (the hills' old ridge was see-through texel by texel, so a new ridge painted over
+it showed squares of sky). Where the game adds or subtracts (the clouds, whose black adds nothing)
+the texels' bit still decides. Where Vulkan cuts an image at half alpha instead of blending it, it
+draws the pixels' own colour, not the premultiplied one (a soft edge came out as a dark outline).
+
+A 3D image's seams are its own: the hills wrap round (u 127 is followed by u 0, and the game never
+shows the last texel column), so an image whose right edge doesn't run into its left shows a seam.
 
 **What it costs.** Measured in the recorded session at upscale 4 with every sprite replaced: the
 hashing takes about 0.05 ms per frame on the farm and 2 ms on the title screen (its pictures are two
@@ -630,9 +646,14 @@ at another place in VRAM another time. 3D polygons use no texture window.
 
 **The unit and the key** (DuckStation's "textures from VRAM writes" scheme). The GPU keeps a list of
 uploaded images (`Up3` in gpu.c): an upload just below the last one, with the same x and width, makes
-it one row taller. Anything written over an image later (another upload, a fill, a VRAM copy, drawing)
-punches a hole in it (8 holes and it is dropped). A 3D polygon is replaced when its texel box lies in
-one image and touches none of its holes. The key is built from:
+it one row taller, and an upload 1 halfword wide just right of the last one, as tall, makes it one
+column wider (the summit's sky and far hills are sent a column at a time). Anything written over an
+image later (another upload, a fill, a VRAM copy, drawing) punches a hole in it (8 holes and it is
+dropped). A 3D polygon is replaced when its texel box lies in one image and touches none of its holes.
+When no one image holds the box, the images beside each other there (up to 8, none written over) that
+together make a rectangle holding it become one more image (`up3_join`): the river's water is two
+uploads 8 halfwords wide, and the mine's dug soil reads one texel of the image next to its own. A
+polygon inside one of them keeps that one's key. The key is built from:
 
 - U: 64-bit FNV-1a of the image's halfwords (width, then the rows in order);
 - P: 32-bit FNV-1a of the palette colours of only the indices the image uses (0 for 15-bit images): the
@@ -640,6 +661,18 @@ one image and touches none of its holes. The key is built from:
 - the mode: 4, 8 or 16 bits.
 
 The same material gets the same key wherever it is in VRAM and in every room.
+
+**Scrolled textures** (`up3_copied`). The river's water and the summit's clouds move because each frame
+the game copies a strip of VRAM over the texture with `GP0(80h)`, a few rows further on, as two copies
+(the part that wraps round to the top). A copy makes the place copied to an image of the texels copied
+from (their key, U and P as above), and the second copy of a scroll, beside the first in both places,
+joins it as one image whose rows are turned: its row r is row (r + rot) mod h of the strip. When the
+strip is part of a bigger image whose other texels are at the place copied to as well (the river's water
+is 32 rows, of which the first 31 scroll; so are the mountain streams'), the image is that whole one and
+only the copied band of rows turns. A pack has one image for it, as it is in VRAM at the source (the
+dump's x, y are the source's place); it is drawn turned
+the same way, on the CPU (`rep3_sample`) and on Vulkan (its override's pixels kept, turned with a row copy
+when the scroll moves on).
 
 **Files.** A dump is `textures/dump/3d/<U>-<P>-<bits>-<x>-<y>-<w>x<h>.png`, e.g.
 `aa3d4ca998ad97cc-d7cbeb0a-4-320-0-16x64.png` (the farm's grass): the whole image decoded with that
@@ -679,9 +712,10 @@ at 4 (with 4 drawing threads); `smoothsprites = 0` (nearest) cuts that to about 
 
 - An image the game put somewhere no name in the folders gives, before a save state was taken, is
   found again only after the next area change (when the game uploads it again).
-- `GP0(80h)` VRAM-to-VRAM copies of an image aren't followed: the copy is a hole in the source's
-  place, and the destination isn't an image.
-- A polygon reading across two images (or over a hole) is drawn as the game draws it.
+- Only copies that scroll (or move) a whole strip are followed: a copy of a part of an image, or
+  copies that don't join as above, are images of their own, keyed by what they copied.
+- A polygon reading over a hole, or across images that don't make a rectangle, is drawn as the game
+  draws it.
 - The palette is part of the key: the same material in other colours is another image.
 - The affine (non-perspective) drawing ignores the texture window (3D polygons don't use one).
 

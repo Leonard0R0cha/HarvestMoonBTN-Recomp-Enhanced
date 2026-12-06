@@ -47,7 +47,12 @@ void main()
 	if (fastpath) {
 		NNColor = sample_hd_fast(vUV);
 	} else if (hd_enabled && sample_hd_texture_nearest_hack(vUV, hdColor)) {
+		// HMBTN: the image's colour, see-through where it is, and the semi-transparency bit (alpha) of
+		// the texel there, as the CPU renderer (gpu.c rep_mix): its own alpha 1 made every pixel of a
+		// see-through polygon blend (the summit's far hills: only their top texels are see-through)
 		NNColor = hdColor;
+		if (hdColor != vec4(0.0))
+			NNColor.a = sample_vram_atlas(clamp_coord(vUV)).a;
 	} else {
 		NNColor = sample_vram_atlas(clamp_coord(vUV));
 	}
@@ -90,6 +95,10 @@ void main()
 		if (valid) {
 			color = hd_color;
 			opacity = hd_color.a;
+			// HMBTN: cut at half alpha below (not blended): its colour, not premultiplied (a soft edge
+			// drawn opaque came out dark, an outline)
+			if ((vParam.z & 0x1000) == 0 && opacity > 0.0)
+				color.rgb /= opacity;
 		}
 	}
 

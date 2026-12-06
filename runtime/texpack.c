@@ -114,6 +114,23 @@ static int paeth(int a, int b, int c)
  * (0 would be transparent). NULL when it can't be read. An image with see-through pixels that are not
  * wholly transparent (a smooth edge) also gets *pa, the alpha of each pixel, and *ppc, the colour of
  * each pixel that isn't wholly transparent (as px: black as 0421h), else they are NULL. */
+/* FNV-1a of a file's bytes (0: unread): texpack_reload reads a file again when it changed (its time
+ * and size can stay the same: saved twice in a second, at the same size) */
+static int64_t file_hash(const char *path)
+{
+    uint8_t buf[65536];
+    uint64_t h = 0xCBF29CE484222325ull;
+    size_t n, i;
+    FILE *fp = fopen(path, "rb");
+    if (!fp)
+        return 0;
+    while ((n = fread(buf, 1, sizeof buf, fp)) > 0)
+        for (i = 0; i < n; i++)
+            h = (h ^ buf[i]) * 0x100000001B3ull;
+    fclose(fp);
+    return (int64_t)h;
+}
+
 static uint16_t *png_load(const char *path, int *pw, int *ph, uint8_t **pa, uint16_t **ppc, uint32_t **pc8)
 {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
@@ -312,7 +329,7 @@ static int load_dir(const char *dir, int d3)
             im.key = strtoull(s, NULL, 16);
         if (d3 == 2 || (d3 ? texpack_find3d(im.key) : texpack_find(im.key)))
             continue;                       /* the same key again (e.g. .png and .PNG): keep the first */
-        stamp = (int64_t)st.st_mtime * 1000003 + (int64_t)st.st_size;
+        stamp = file_hash(path);
         old = (d3 ? nreuse3 : nreuse) ? bsearch(&im, d3 ? reuse3 : reuse, (size_t)(d3 ? nreuse3 : nreuse), sizeof im, key_cmp) : NULL;
         if (old && old->stamp == stamp)
             im = *old;                      /* texpack_reload: the file as it was */

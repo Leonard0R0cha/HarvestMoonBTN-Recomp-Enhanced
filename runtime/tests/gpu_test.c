@@ -1727,6 +1727,25 @@ static void test_texpack(void)
                 bad += out[(400 + j) * w + 400 + i] != argb15(rep[(j / 2) * 16 + i / 2]);
         CHECK(bad == 0, "texpack: rectangle: %ld upscaled pixels not the replacement's", bad);
     }
+    {                                                    /* a flat 2D quad: no tag, no corner from the GTE
+                                                          * (the title's flowers and animals) */
+        static const int Q[4][2] = { { 150, 150 }, { 158, 150 }, { 150, 158 }, { 158, 158 } };
+        long bad = 0;
+        g_pgxp = 1;
+        screen_320();
+        upload(640, 0, 8, 8, t2);
+        gp0(0x2D000000);
+        for (i = 0; i < 4; i++) {
+            gp0(xy(Q[i][0], Q[i][1]));
+            gp0((i == 1 ? 0x010A0000u : 0u) | (uint32_t)(i >> 1) * 7u << 8 | (uint32_t)(i & 1) * 7u);
+        }
+        gpu_render_display(out, &w, &h);
+        for (j = 0; j < 32; j++)
+            for (i = 0; i < 32; i++)
+                bad += out[(600 + j) * w + 600 + i] != argb15(rep[(j / 2) * 16 + i / 2]);
+        CHECK(bad == 0, "texpack: flat quad: %ld upscaled pixels not the replacement's", bad);
+        g_pgxp = 0;
+    }
     {                                                    /* smooth edges: a partly see-through pixel blends */
         TexImage *m = (TexImage *)texpack_find(k2);
         uint8_t al[256];
@@ -1814,6 +1833,27 @@ static long quad3d_bad(uint32_t *out, uint16_t c)
         for (i = 96; i < 192; i++)
             bad += c ? out[j * w + i] != argb15(c) : out[j * w + i] == argb15(rgb15(31, 0, 31));
     return bad;
+}
+
+/* texel rows of the quad (1 .. 13: target y 80 + 128 / 15 a row) not of the colour of row (v + rot) mod bh
+ * of rep (16 x 16, one colour a row; rows from bh on: as they are) */
+static long quad3d_rows(uint32_t *out, const uint16_t *rep, int rot, int bh)
+{
+    long bad = 0;
+    int r, w, h;
+    gpu_render_display(out, &w, &h);
+    for (r = 1; r < 14; r++)
+        bad += out[(80 + (2 * r + 1) * 64 / 15) * w + 144] != argb15(rep[(r < bh ? (r + rot) % bh : r) * 16 + 8]);
+    return bad;
+}
+
+/* GP0 80h: VRAM copied dx, dy <- sx, sy, w x h */
+static void vcopy(int sx, int sy, int dx, int dy, int w, int h)
+{
+    gp0(0x80000000);
+    gp0(xy(sx, sy));
+    gp0(xy(dx, dy));
+    gp0(xy(w, h));
 }
 
 static void rm_dir_pngs(const char *dir)
@@ -1929,6 +1969,47 @@ static void test_texpack3d(void)
               "texpack reload: the edited file read again, the other kept");
         quad3d();
         { long b = quad3d_bad(out, rep[0]); CHECK(b == 0, "texpack reload: the edited image drawn: %ld", b); }
+    }
+    {                                                 /* the same image sent other ways: a replacement
+                                                       * with a colour of its own on each row */
+        uint16_t col[16], half[2 * 16];
+        char path[400];
+        int n3, c, rot;
+        snprintf(path, sizeof path, "texpack_test/3d/%s.png", name);
+        remove(path);
+        for (i = 0; i < 16 * 16; i++)
+            rep[i] = rgb15(i / 16 * 2, 31 - i / 16 * 2, 4);
+        texpack_dump3d(4, name, 16, 16, rep);
+        g_texdump3d = 0;
+        texpack_reload(&n3);
+        for (c = 0; c < 4; c++) {                     /* a column at a time (the summit's sky) */
+            for (i = 0; i < 16; i++)
+                col[i] = img[4 * i + c];
+            upload(640 + c, 0, 1, 16, col);
+        }
+        quad3d();
+        CHECK(quad3d_rows(out, rep, 0, 16) == 0, "texpack3d: an image sent a column at a time");
+        for (c = 0; c < 2; c++) {                     /* two halves side by side (the river's water) */
+            for (i = 0; i < 16; i++) {
+                half[2 * i] = img[4 * i + 2 * c];
+                half[2 * i + 1] = img[4 * i + 2 * c + 1];
+            }
+            upload(640 + 2 * c, 0, 2, 16, half);
+        }
+        quad3d();
+        CHECK(quad3d_rows(out, rep, 0, 16) == 0, "texpack3d: two images side by side, joined");
+        upload(700, 0, 4, 16, img);                   /* scrolled: copied over 5 rows on, in two parts */
+        rot = 5;
+        vcopy(700, 0, 640, 16 - rot, 4, rot);
+        vcopy(700, rot, 640, 0, 4, 16 - rot);
+        quad3d();
+        CHECK(quad3d_rows(out, rep, rot, 16) == 0, "texpack3d: a texture scrolled by copies, drawn %d rows on", rot);
+        upload(640, 0, 4, 16, img);                   /* only its first 15 rows scrolled (the river's water) */
+        rot = 4;
+        vcopy(700, 0, 640, 15 - rot, 4, rot);
+        vcopy(700, rot, 640, 0, 4, 15 - rot);
+        quad3d();
+        CHECK(quad3d_rows(out, rep, rot, 15) == 0, "texpack3d: 15 of a texture's 16 rows scrolled, drawn %d rows on", rot);
     }
 
     g_texpack3d = g_texdump3d = g_pgxp = g_pgxp_persp = 0;

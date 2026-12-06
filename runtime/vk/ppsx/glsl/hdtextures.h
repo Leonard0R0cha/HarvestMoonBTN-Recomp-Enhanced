@@ -131,6 +131,11 @@ vec4 sample_hd_texture_bilinear(vec2 uv /* hd */, const in LevelInfo level, inou
 	// HMBTN: not for a texture pack image with smooth edges (0x1000): premultiplied, its alpha is kept,
 	// else a faint edge texel (dark: its colour times a small alpha) is drawn opaque, a dark outline
 	if ((vParam.z & 0x1000) == 0) {
+		// HMBTN: and each its own colour (a pack image's are premultiplied: an edge texel came out dark)
+		texel_00.rgb /= max(texel_00.w, 1.0 / 255.0);
+		texel_10.rgb /= max(texel_10.w, 1.0 / 255.0);
+		texel_01.rgb /= max(texel_01.w, 1.0 / 255.0);
+		texel_11.rgb /= max(texel_11.w, 1.0 / 255.0);
 		texel_00.w = float(texel_00 != vec4(0.0));
 		texel_10.w = float(texel_10 != vec4(0.0));
 		texel_01.w = float(texel_01 != vec4(0.0));

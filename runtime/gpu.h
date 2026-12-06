@@ -127,7 +127,7 @@ typedef struct {
     uint64_t key; int w, h; uint16_t *px; uint16_t *thin; uint8_t *a; uint16_t *pc;
     int nmip; int mw[TEX_MIPS], mh[TEX_MIPS]; uint16_t *mc[TEX_MIPS]; uint8_t *ma[TEX_MIPS];
     uint32_t *c8; uint32_t *m8[TEX_MIPS];
-    int64_t stamp;          /* its file's time and size (texpack_reload) */
+    int64_t stamp;          /* its file's hash (texpack_reload) */
 } TexImage;
 extern int g_texpack, g_texdump;
 /* 1: the palettes the game ships broken are mended as they are uploaded (gpu.c art_fixes) */

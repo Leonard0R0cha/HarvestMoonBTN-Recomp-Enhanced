@@ -599,6 +599,10 @@ static inline uint32_t tex_fetch(uint32_t u, uint32_t v)
  * semi-transparent, e.g. shadows). */
 static const TexImage *tex_rep;
 static float rep_u0, rep_v0, rep_su, rep_sv;
+static int rep_scrolled;            /* ... a copy's (up3_copied): Vulkan keeps its pixels to turn them */
+static float rep_rot, rep_rb, rep_vh; /* a scrolled texture's (up3_copied): texel row r = v - rep_v0 in its
+                                     * band rep_rb .. + rep_vh shows row rep_rb + (r - rep_rb + rep_rot) mod
+                                     * rep_vh of the image; rep_rot 0: as it is */
 static int rep_3d;                  /* tex_rep is a 3D polygon's (texpack_poly3d): rep3_sample */
 static int32_t rep3_box[4];         /* ... the texels its image covers in the page, u0, v0, u1, v1 */
 
@@ -606,6 +610,10 @@ static inline uint32_t rep_mix(uint32_t r, uint32_t t)
 {
     return r ? r | (t & 0x8000u) : 0;
 }
+/* (a 3D image with its own alpha, TexImage a, on a polygon the game half mixes in (blend 0) or draws
+ * opaque: that alpha alone blends it, not the texels' bits; the summit's far hills are see-through
+ * only along their old ridge, which showed as squares under a new one. Not where the game adds or
+ * subtracts: the clouds' black is what adds nothing) */
 
 /* True colour: the samplers below also give the image pixel's own colour in *c8 (TC8 | 0xBBGGRR,
  * TexImage c8) where the image has it; else they leave *c8 as it is (0: the texel's 5 bits) */
@@ -716,7 +724,10 @@ static inline uint32_t rep3_sample(const TexImage *r, float fu, float fv, float 
     i = (int32_t)fv;
     fv = (float)(((uint32_t)i & S.tw_and_v) | S.tw_or_v) + (fv - (float)i);
     fu = (fu - rep_u0) * rep_su;
-    fv = (fv - rep_v0) * rep_sv;
+    fv -= rep_v0;
+    if (rep_rot != 0.0f && fv >= rep_rb && fv < rep_rb + rep_vh && (fv += rep_rot) >= rep_rb + rep_vh)
+        fv -= rep_vh;
+    fv *= rep_sv;
     if (rep_smooth(r))
         return rep_sample(r, fu, fv, foot, al, c8);
     return rep_at(r, fu, fv, c8);
@@ -1271,7 +1282,7 @@ static inline __attribute__((always_inline)) void persp_span(const Target *t, co
         if (rep) {      /* the image pixels a target pixel covers: the larger of u's and v's steps */
             const float foot = fmaxf(fmaxf(fabsf(du - fu * dq), fabsf((float)pp->u[2] - fu * (float)pp->q[2])) * rep_su,
                                      fmaxf(fabsf(dv - fv * dq), fabsf((float)pp->v[2] - fv * (float)pp->q[2])) * rep_sv) * fr;
-            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al, &c8), tx);
+            tx = rep_mix(rep3_sample(rep, fu, fv, foot, lim, &al, &c8), rep->a && c->blend <= 0 ? tx & 0x7FFFu : tx);
         }
         if (tx) {
             uint32_t rgb, lo = 0;
@@ -1872,7 +1883,7 @@ typedef struct {
     uint32_t mask_set, mask_check, disp_mode, dfe, field;
     const TexImage *rep;            /* tex_rep, rep_3d, rep_u0 .. rep_sv */
     int rep3;
-    float ru0, rv0, rsu, rsv;
+    float ru0, rv0, rsu, rsv, rrot, rrb, rvh;
     uint16_t clut[256];
 } BandItem;
 
@@ -1924,6 +1935,9 @@ void GPU_BAND_RUN(const BandItem *ring, uint64_t from, uint64_t to, const Target
         rep_v0 = it->rv0;
         rep_su = it->rsu;
         rep_sv = it->rsv;
+        rep_rot = it->rrot;
+        rep_rb = it->rrb;
+        rep_vh = it->rvh;
         g_pgxp_persp = it->persp;
         cur_tag = it->tag;
         dt_clear = it->dclear;
@@ -2104,6 +2118,9 @@ static void band_push(const PolyCtx *c, const TriVtx *v, const TriVtx *u, int qu
     it->rv0 = rep_v0;
     it->rsu = rep_su;
     it->rsv = rep_sv;
+    it->rrot = rep_rot;
+    it->rrb = rep_rb;
+    it->rvh = rep_vh;
     if (c->textured) {
         /* the texture page it reads: 64, 128 or 256 halfwords wide, 256 lines */
         uint32_t w = S.tex_mode == 0 ? 64u : S.tex_mode == 1 ? 128u : 256u, i;
@@ -2190,7 +2207,12 @@ typedef struct {
     int16_t hole[UP3_HOLES][4];     /* x0, y0, x1, y1, inclusive */
     uint16_t used4;                 /* the indices its texels use, read as 4-bit ones */
     uint64_t used8[4];              /* ... as 8-bit ones */
+    int kind;                       /* UP3_UPLOAD, UP3_JOINED (up3_join), UP3_COPIED (up3_copied) */
+    int32_t sx, sy;                 /* where its texels are (a copy's: its source; else x, y) */
+    int32_t rot, rb, rh;            /* a copy's: row r of its band rb .. rb + rh - 1 is row rb + (r - rb + rot)
+                                     * mod rh at sx, sy (the rest as it is) */
 } Up3;
+enum { UP3_UPLOAD, UP3_JOINED, UP3_COPIED };
 typedef struct {
     int n;
     uint32_t serial, last;          /* last: the serial of the image the last upload made or grew */
@@ -2230,27 +2252,18 @@ static void up3_punch(int32_t x, int32_t y, int32_t w, int32_t h)
     }
 }
 
-/* VRAM x .. x + w - 1, y .. y + h - 1 uploaded (the GPU's VRAM holds it): an image, or more rows of the
- * last one. Returns it (NULL: not kept, across VRAM's edge) */
-static Up3 *up3_add(int32_t x, int32_t y, int32_t w, int32_t h)
+/* e's hash and indices, of rows y0 .. h - 1 of its texels (more rows: from y0 on; else from 0) */
+static void up3_hash(Up3 *e, int32_t y0)
 {
-    Up3 *e = up3.n ? &up3.e[up3.n - 1] : NULL;
     int32_t i, j;
-    if (x + w > 1024 || y + h > 512)
-        return NULL;
-    if (!e || e->serial != up3.last || e->x != x || e->w != w || e->y + e->h != y || e->nhole) {
-        if (up3.n == UP3_N)
-            up3_remove(0);
-        e = &up3.e[up3.n++];
-        memset(e, 0, sizeof *e);
-        e->x = x;
-        e->y = y;
-        e->w = w;
-        e->fnv = (0xCBF29CE484222325ull ^ (uint32_t)w) * 0x100000001B3ull;
+    if (!y0) {
+        e->fnv = (0xCBF29CE484222325ull ^ (uint32_t)e->w) * 0x100000001B3ull;
+        e->used4 = 0;
+        memset(e->used8, 0, sizeof e->used8);
     }
-    for (j = 0; j < h; j++) {
-        const uint16_t *row = &S.vram[(uint32_t)(y + j) << 10 | (uint32_t)x];
-        for (i = 0; i < w; i++) {
+    for (j = y0; j < e->h; j++) {
+        const uint16_t *row = &S.vram[(uint32_t)(e->sy + j) << 10 | (uint32_t)e->sx];
+        for (i = 0; i < e->w; i++) {
             uint32_t t = row[i];
             e->fnv = (e->fnv ^ t) * 0x100000001B3ull;
             e->used4 |= (uint16_t)(1u << (t & 15u) | 1u << (t >> 4 & 15u) | 1u << (t >> 8 & 15u) | 1u << (t >> 12));
@@ -2258,10 +2271,157 @@ static Up3 *up3_add(int32_t x, int32_t y, int32_t w, int32_t h)
             e->used8[t >> 14] |= 1ull << (t >> 8 & 63u);
         }
     }
-    e->h += h;
     e->id = (e->fnv ^ (uint32_t)e->h) * 0x100000001B3ull;
-    e->serial = up3.last = ++up3.serial;
+}
+
+/* a new image x, y, w x h, its texels at sx, sy (newest; the oldest goes when the list is full) */
+static Up3 *up3_new(int32_t x, int32_t y, int32_t w, int32_t h, int32_t sx, int32_t sy, int32_t rot, int kind)
+{
+    Up3 *e;
+    if (up3.n == UP3_N)
+        up3_remove(0);
+    e = &up3.e[up3.n++];
+    memset(e, 0, sizeof *e);
+    e->x = x;
+    e->y = y;
+    e->w = w;
+    e->h = h;
+    e->sx = sx;
+    e->sy = sy;
+    e->rot = rot;
+    e->rh = h;
+    e->kind = kind;
+    up3_hash(e, 0);
+    e->serial = ++up3.serial;
     return e;
+}
+
+/* VRAM x .. x + w - 1, y .. y + h - 1 uploaded (the GPU's VRAM holds it): an image, or more rows of the
+ * last one, or a column right of it (the summit's sky and far hills come a column at a time, 1
+ * halfword wide). Its key is that of the whole rectangle sent at once. Returns it (NULL: not kept,
+ * across VRAM's edge) */
+static Up3 *up3_add(int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    Up3 *e = up3.n ? &up3.e[up3.n - 1] : NULL;
+    if (x + w > 1024 || y + h > 512)
+        return NULL;
+    if (e && e->serial == up3.last && !e->nhole && e->kind == UP3_UPLOAD) {
+        if (e->x == x && e->w == w && e->y + e->h == y) {
+            e->h += h;
+            up3_hash(e, e->h - h);
+            e->serial = up3.last = ++up3.serial;
+            return e;
+        }
+        if (w == 1 && e->y == y && e->h == h && e->x + e->w == x) {
+            e->w++;
+            up3_hash(e, 0);
+            e->serial = up3.last = ++up3.serial;
+            return e;
+        }
+    }
+    e = up3_new(x, y, w, h, x, y, 0, UP3_UPLOAD);
+    up3.last = e->serial;
+    return e;
+}
+
+/* No one image holds the texels x0 .. x1, y0 .. y1: the images beside each other there (no holes, up
+ * to 8; any written over since left out) that together are a rectangle holding them, as one more image (the river's water is two
+ * uploads 8 halfwords wide; the mine's dug soil reads 1 texel of the image beside its own). Only
+ * then: a polygon inside one of them keeps that one's key. NULL: none */
+static const Up3 *up3_join(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+{
+    const Up3 *f[8];
+    int32_t ux0 = 1024, uy0 = 512, ux1 = -1, uy1 = -1;
+    int64_t area = 0;
+    int n = 0, i, j;
+    for (i = up3.n - 1; i >= 0; i--) {
+        const Up3 *e = &up3.e[i];
+        if (e->kind != UP3_UPLOAD || e->nhole || x0 > e->x + e->w - 1 || x1 < e->x || y0 > e->y + e->h - 1 ||
+            y1 < e->y)
+            continue;                       /* (written over since: what's left of it isn't the image) */
+        if (n == 8)
+            return NULL;
+        f[n++] = e;
+        ux0 = e->x < ux0 ? e->x : ux0;
+        uy0 = e->y < uy0 ? e->y : uy0;
+        ux1 = e->x + e->w - 1 > ux1 ? e->x + e->w - 1 : ux1;
+        uy1 = e->y + e->h - 1 > uy1 ? e->y + e->h - 1 : uy1;
+        area += (int64_t)e->w * e->h;
+    }
+    if (n < 2 || ux0 > x0 || uy0 > y0 || ux1 < x1 || uy1 < y1 || area != (int64_t)(ux1 - ux0 + 1) * (uy1 - uy0 + 1))
+        return NULL;
+    for (i = 0; i < n; i++)                 /* the same area: they cover it if none overlap */
+        for (j = i + 1; j < n; j++)
+            if (f[i]->x <= f[j]->x + f[j]->w - 1 && f[j]->x <= f[i]->x + f[i]->w - 1 &&
+                f[i]->y <= f[j]->y + f[j]->h - 1 && f[j]->y <= f[i]->y + f[i]->h - 1)
+                return NULL;
+    return up3_new(ux0, uy0, ux1 - ux0 + 1, uy1 - uy0 + 1, ux0, uy0, 0, UP3_JOINED);
+}
+
+/* VRAM copied dx, dy <- sx, sy, w x h. The game scrolls a texture by copying a strip over it each
+ * frame, as two copies (the part that wraps round to the top): the river's water, the clouds. The
+ * place copied to is an image of the texels copied from (their key; the rows turned by rot); the
+ * second copy of a scroll, beside the first in both places, makes one image with it. When the strip
+ * is part of an image whose other texels are at the place copied to as well (the river's water: 31
+ * of its 32 rows scroll), the image is that whole one, only the rows copied turned. */
+static struct { int32_t sx, sy, dx, dy, w, h; uint32_t serial; } up3_copy_last;
+
+static void up3_copied(int32_t sx, int32_t sy, int32_t dx, int32_t dy, int32_t w, int32_t h)
+{
+    int32_t Dy = dy, Sy = sy, H = h, rot = 0;
+    int i;
+    const Up3 *e;
+    if (!(g_texpack3d || g_texdump3d) || sx + w > 1024 || sy + h > 512 || dx + w > 1024 || dy + h > 512 ||
+        w * h > 65536 || (sx < dx + w && dx < sx + w && sy < dy + h && dy < sy + h))
+        return;
+    for (i = up3.n - 1; i >= 0 && up3.e[i].serial != up3_copy_last.serial; i--)
+        ;
+    if (i >= 0 && up3_copy_last.serial && up3_copy_last.sx == sx && up3_copy_last.dx == dx && up3_copy_last.w == w &&
+        (up3_copy_last.dy == dy + h || dy == up3_copy_last.dy + up3_copy_last.h) &&
+        (up3_copy_last.sy == sy + h || sy == up3_copy_last.sy + up3_copy_last.h)) {
+        Dy = dy < up3_copy_last.dy ? dy : up3_copy_last.dy;
+        Sy = sy < up3_copy_last.sy ? sy : up3_copy_last.sy;
+        H = h + up3_copy_last.h;
+        rot = (((sy - Sy) - (dy - Dy)) % H + H) % H;
+        if ((((up3_copy_last.sy - Sy) - (up3_copy_last.dy - Dy)) % H + H) % H == rot)
+            up3_remove(i);
+        else {
+            Dy = dy;
+            Sy = sy;
+            H = h;
+            rot = 0;
+        }
+    }
+    for (i = up3.n - 1; i >= 0; i--)          /* the image the strip is part of */
+        if (up3.e[i].kind != UP3_COPIED && !up3.e[i].nhole && up3.e[i].x <= sx && sx + w <= up3.e[i].x + up3.e[i].w &&
+            up3.e[i].y <= Sy && Sy + H <= up3.e[i].y + up3.e[i].h)
+            break;
+    e = i >= 0 ? &up3.e[i] : up3_join(sx, Sy, sx + w - 1, Sy + H - 1);
+    if (e) {
+        const int32_t ex = e->x, ey = e->y, ew = e->w, eh = e->h, ox = sx - ex, oy = Sy - ey, X = dx - ox, Y = Dy - oy;
+        int32_t j, c, same = X >= 0 && Y >= 0 && X + ew <= 1024 && Y + eh <= 512 && ew * eh <= 65536 &&
+                             !(X < ex + ew && ex < X + ew && Y < ey + eh && ey < Y + eh);
+        for (j = 0; j < eh && same; j++)    /* the rest of it there too (the copy's own: about to be) */
+            for (c = 0; c < ew && same; c++)
+                same = (j >= oy && j < oy + H && c >= ox && c < ox + w) ||
+                       S.vram[(uint32_t)(Y + j) << 10 | (uint32_t)(X + c)] == S.vram[(uint32_t)(ey + j) << 10 | (uint32_t)(ex + c)];
+        if (same) {
+            Up3 *n = up3_new(X, Y, ew, eh, ex, ey, rot, UP3_COPIED);
+            n->rb = oy;
+            n->rh = H;
+            e = n;
+        } else
+            e = NULL;
+    }
+    if (!e)
+        e = up3_new(dx, Dy, w, H, sx, Sy, rot, UP3_COPIED);
+    up3_copy_last.sx = sx;
+    up3_copy_last.sy = sy;
+    up3_copy_last.dx = dx;
+    up3_copy_last.dy = dy;
+    up3_copy_last.w = w;
+    up3_copy_last.h = h;
+    up3_copy_last.serial = H == h ? e->serial : 0;    /* (joined: not again) */
 }
 
 static void up3_key_clear(void);
@@ -2466,14 +2626,15 @@ static const TexImage *letter_pair(int32_t x, int32_t y, int k)
     return texpack_pair(letter ? (k - 8) + (o - 10) * 2 : (o - 8) + (k - 10) * 2, !letter);
 }
 
-/* ... for a 2D sprite quad v built at a projected point (tagged t: people, animals, items), by the
- * texels of its UV box (min to max, both included: the image the game drew it from, also when
- * mirrored), stretched over the box for rep_fetch. */
+/* ... for a 2D sprite quad v built at a projected point (tagged t: people, animals, items, the HUD's
+ * quads), or a flat 2D quad (t NULL: the title's flowers and animals, the pointer), by the texels of
+ * its UV box (min to max, both included: the image the game drew it from, also when mirrored),
+ * stretched over the box for rep_fetch. Not the map's or a menu's background (MENU_CX). */
 static const TexImage *texpack_quad(const PgxpWord *t, const TriVtx *v, int nv)
 {
     int32_t u0 = v[0].u, u1 = v[0].u, v0 = v[0].v, v1 = v[0].v, i;
     const TexImage *r;
-    if (IS_HUD(t->cx) || t->cx == MENU_CX)
+    if (t && t->cx == MENU_CX)
         return NULL;
     for (i = 1; i < nv; i++) {
         u0 = v[i].u < u0 ? v[i].u : u0;
@@ -2544,6 +2705,8 @@ static const TexImage *texpack_poly3d(const TriVtx *v, int nv, uint32_t clut)
             e = f;
             up3_hit = (int)(f - up3.e);
         }
+        if (!e && (e = up3_join(x0, y0, x1, y1)) != NULL)
+            up3_hit = (int)(e - up3.e);
     }
     if (!e)
         return NULL;
@@ -2570,7 +2733,7 @@ static const TexImage *texpack_poly3d(const TriVtx *v, int nv, uint32_t clut)
             int32_t x, y;
             char name[96];
             for (y = 0; y < h && px; y++) {
-                const uint16_t *row = &S.vram[(uint32_t)(e->y + y) << 10 | (uint32_t)e->x];
+                const uint16_t *row = &S.vram[(uint32_t)(e->sy + y) << 10 | (uint32_t)e->sx];
                 for (x = 0; x < w; x++) {
                     const uint32_t t = row[x >> k];
                     px[y * w + x] = mode == 0 ? S.clut[t >> ((x & 3) << 2) & 15u] :
@@ -2578,7 +2741,7 @@ static const TexImage *texpack_poly3d(const TriVtx *v, int nv, uint32_t clut)
                 }
             }
             snprintf(name, sizeof name, "%016llx-%08x-%d-%d-%d-%dx%d", (unsigned long long)e->id, pal,
-                     mode == 0 ? 4 : mode == 1 ? 8 : 16, e->x, e->y, e->w, e->h);
+                     mode == 0 ? 4 : mode == 1 ? 8 : 16, e->sx, e->sy, e->w, e->h);
             if (px)
                 texpack_dump3d(key, name, w, h, px);
             free(px);
@@ -2597,6 +2760,10 @@ static const TexImage *texpack_poly3d(const TriVtx *v, int nv, uint32_t clut)
     rep_v0 = (float)(e->y - (int32_t)S.tp_y);
     rep_su = (float)img->w / (float)(e->w << k);
     rep_sv = (float)img->h / (float)e->h;
+    rep_rot = (float)e->rot;
+    rep_rb = (float)e->rb;
+    rep_vh = (float)e->rh;
+    rep_scrolled = e->kind == UP3_COPIED;
     rep3_box[0] = (e->x - (int32_t)S.tp_x) << k;
     rep3_box[1] = e->y - (int32_t)S.tp_y;
     rep3_box[2] = rep3_box[0] + (e->w << k) - 1;
@@ -2611,6 +2778,17 @@ static int poly_3d(const uint32_t *p, const int *xyi, int nv)
     int i;
     for (i = 0; i < nv; i++)
         if (!g_pgxp || !pgxp_lookup(cmd_addr[xyi[i]], p[xyi[i]], &x, &y, &w) || w <= 0.0f)
+            return 0;
+    return 1;
+}
+
+/* a 2D polygon: with PGXP, no corner projected by the GTE (without it, 3D can't be told apart) */
+static int poly_flat(const uint32_t *p, const int *xyi, int nv)
+{
+    float x, y, w;
+    int i;
+    for (i = 0; i < nv; i++)
+        if (!g_pgxp || pgxp_lookup(cmd_addr[xyi[i]], p[xyi[i]], &x, &y, &w))
             return 0;
     return 1;
 }
@@ -2790,6 +2968,8 @@ static void cmd_polygon(const uint32_t *p)
         }
         if (!st && tex && (g_texpack3d || g_texdump3d) && poly_3d(p, xyi, nv))
             rep3 = (rep = texpack_poly3d(v, nv, clut)) != NULL;
+        else if (!st && tex && quad && (g_texpack || g_texdump) && poly_flat(p, xyi, nv))
+            rep = texpack_quad(NULL, v, nv);    /* a flat 2D quad (the title's flowers and animals) */
 #if VK_MAIN
         if (g_vk) {
             int precise = 0, moved = 0;
@@ -2818,7 +2998,8 @@ static void cmd_polygon(const uint32_t *p)
                 vk_sprite(st, sprite_sx(st), sprite_sy(st), 0, 0, 0, 0);
             if (rep) {
                 vk_rep = (VkRep){ rep->key, rep->px, rep->w, rep->h, rep_u0, rep_v0, rep_su, rep_sv, rep->a, rep->pc, rep_smooth(rep),
-                                  rep3, { rep3_box[0], rep3_box[1], rep3_box[2], rep3_box[3] }, rep->c8 };
+                                  rep3, { rep3_box[0], rep3_box[1], rep3_box[2], rep3_box[3] }, rep->c8,
+                                  rep3 ? rep_rot : 0.0f, rep3 && rep_scrolled ? rep_vh : 0.0f, rep_rb };
                 vk_has_rep = 1;
             }
             vk_edge = edge;
@@ -3727,6 +3908,7 @@ static void cmd_copy(const uint32_t *p)
     if (!h)
         h = 0x200;
     vg_mark(dx, dy, w, h);
+    up3_copied(sx, sy, dx, dy, w, h);
 
     /* The GPU copies through a small line buffer, in chunks of 128 pixels. */
     for (y = 0; y < h; y++) {
