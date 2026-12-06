@@ -1943,6 +1943,59 @@ void log_msg(int level, const char *fmt, ...) { (void)level; (void)fmt; }
 void fatal(const char *fmt, ...) { (void)fmt; printf("FATAL\n"); exit(1); }
 void ja_upload(int32_t *x, int32_t *y, int32_t w, int32_t h) { (void)x; (void)y; (void)w; (void)h; }
 
+/* Smooth shading: two flat textured triangles of one square (white texels), 7Bh and 66h, in a list in
+ * RAM; scanned, their shared corners (32,0) and (0,32) get the average, so beside that edge the two
+ * sides nearly match; off, they keep their own colour. A corner whose colours differ more stays, and
+ * so does one where the second is tilted away (its far corner deeper: tilt) */
+static void smooth_pair(uint32_t ca, uint32_t cb, float tilt, int *a, int *b)
+{
+    static uint8_t ram[0x2000];
+    static const int T[2][3][2] = { { { 0, 0 }, { 32, 0 }, { 0, 32 } }, { { 32, 0 }, { 32, 32 }, { 0, 32 } } };
+    uint16_t tex[64 * 64];
+    uint32_t col[2] = { ca, cb }, w[2][7];
+    int t, i, k;
+    for (i = 0; i < 64 * 64; i++)
+        tex[i] = rgb15(31, 31, 31);
+    screen_320();
+    upload(640, 0, 64, 64, tex);
+    for (t = 0; t < 2; t++) {
+        uint32_t base = 0x100u * (uint32_t)(t + 1), hdr = 7u << 24 | (t ? 0xFFFFFFu : 0x200u);
+        memcpy(ram + base, &hdr, 4);
+        w[t][0] = 0x24000000u | col[t];
+        for (i = 0; i < 3; i++) {
+            w[t][1 + 2 * i] = xy(T[t][i][0], T[t][i][1]);
+            w[t][2 + 2 * i] = (uint32_t)(T[t][i][1] << 8 | T[t][i][0]) | (i == 1 ? 0x10Au << 16 : 0);
+            gpu_pgxp_store(base + 8u + 8u * (uint32_t)i, w[t][1 + 2 * i], 1, (float)T[t][i][0], (float)T[t][i][1],
+                           t && i == 1 ? 100.0f + tilt : 100.0f);
+        }
+        memcpy(ram + base + 4, w[t], sizeof w[t]);
+    }
+    if (g_smooth_shading)
+        gpu_smooth_scan(0x100, ram, 256, 160 << 16, 120 << 16);
+    for (t = 0; t < 2; t++)
+        for (k = 0; k < 7; k++)
+            gp0_at(w[t][k], 0x100u * (uint32_t)(t + 1) + 4u + 4u * (uint32_t)k);
+    *a = px(28, 2) & 31;        /* in the first, beside the shared corner (32,0) */
+    *b = px(30, 4) & 31;        /* in the second */
+}
+
+static void test_smooth_shading(void)
+{
+    int a, b;
+    g_pgxp = 1;
+    g_smooth_shading = 0;
+    smooth_pair(0x7B7B7B, 0x666666, 0.0f, &a, &b);
+    CHECK(a - b >= 4, "smoothshading off: the squares' step stays (%d, %d)", a, b);
+    g_smooth_shading = 1;
+    smooth_pair(0x7B7B7B, 0x666666, 0.0f, &a, &b);
+    CHECK(a - b <= 1 && a - b >= -1, "smoothshading: the two sides of the shared corner meet (%d, %d)", a, b);
+    smooth_pair(0xF0F0F0, 0x404040, 0.0f, &a, &b);
+    CHECK(a - b >= 12, "smoothshading: a lighting edge stays sharp (%d, %d)", a, b);
+    smooth_pair(0x7B7B7B, 0x666666, 200.0f, &a, &b);
+    CHECK(a - b >= 4, "smoothshading: a crease (a wall's corner) stays sharp (%d, %d)", a, b);
+    g_smooth_shading = g_pgxp = 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *vram_path = argc > 1 ? argv[1] : "gpu_test_vram.bmp";
@@ -2000,6 +2053,7 @@ int main(int argc, char **argv)
     g_pgxp_cracks = 1;
     test_pgxp();
     test_pgxp_seams();
+    test_smooth_shading();
     test_pgxp_sprite();
     test_interp();
     test_texpack();

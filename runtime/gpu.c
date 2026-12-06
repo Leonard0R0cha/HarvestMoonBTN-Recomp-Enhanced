@@ -282,6 +282,183 @@ static int pgxp_lookup(uint32_t addr, uint32_t value, float *x, float *y, float 
     return 1;
 }
 
+#if !defined(GPU_REPLAY) && !defined(GPU_BAND) && !defined(GPU_VIEW2)
+static int gp0_cmd_len(uint32_t op);
+/* Smooth shading (smoothshading = 1, needs PGXP): some models give each polygon a colour of its own
+ * (flat, or its corners' own), and neighbours meet in a hard step: the summit's rock plateau is
+ * squares of 7Bh and 66h, flat. Before the GPU walks a list (gpu_smooth_scan, from dma.c), each
+ * solid textured 3D polygon of it leaves its colour and its facing (the normal of its corners put
+ * back into view space with the GTE's projection) at its corners: where the GTE put a point (PGXP
+ * x, y, depth, bit for bit: the same point of the model), in the same texture and CLUT. When it is
+ * drawn (sm_poly), each corner gets the average of the polygons there that face within SM_COS of
+ * it, and the polygon becomes a gouraud one, so a ground of squares fades from one to the next;
+ * the walls of a house, at an angle, keep their steps. So does a corner whose colours (of those)
+ * differ by more than SM_SPREAD in a channel: a lighting edge. The in-between pictures redraw the
+ * frame's commands as recorded, smoothed already. */
+int g_smooth_shading;
+#define SM_SIZE 8192                /* corners in a list (a power of 2); past 3/4 full the rest stay as they are */
+#define SM_FACES 8                  /* polygons a corner keeps; any more keep their own colour there */
+#define SM_SPREAD 32                /* ponytail: one guess for every model (the rock's step is 21); a setting if one needs it */
+#define SM_COS 0.707f               /* 45 degrees: the crease angle (a 3D tool's auto smooth), one for every model too */
+typedef struct { float n[3]; uint32_t c; } SmFace;
+typedef struct { uint32_t k[4], gen; int n; SmFace f[SM_FACES]; } SmCorner;
+static SmCorner sm_tab[SM_SIZE];
+static uint32_t sm_gen, sm_used;
+static float sm_h = 1.0f, sm_ox, sm_oy;     /* the projection: H, OFX, OFY */
+
+/* the corners of a polygon command (w: its words, a: their RAM addresses) that takes part: keys
+ * k (x, y, depth, page and CLUT), the word index of each corner's colour (ci) and its position
+ * (xi), its normal in view space (nrm; 0 when it has no area) */
+static int sm_corners(const uint32_t *w, const uint32_t *a, uint32_t k[4][4], int *ci, int *xi, float *nrm)
+{
+    uint32_t op = w[0] >> 24, mat = 0;
+    int gouraud = (op >> 4) & 1, nv = (op & 8) ? 4 : 3, i, idx = 0;
+    float v[4][3], e[2][3], len;
+    if ((op >> 5) != 1 || (op & 7) != 4)    /* textured, solid, modulated */
+        return 0;
+    for (i = 0; i < nv; i++) {
+        float x, y, d;
+        ci[i] = i == 0 || gouraud ? idx++ : 0;
+        xi[i] = idx++;
+        if (i == 0)
+            mat = w[idx] >> 16;             /* CLUT */
+        else if (i == 1)
+            mat |= (w[idx] >> 16 & 0x1FFu) << 16;     /* page and depth */
+        idx++;
+        if (!pgxp_lookup(a[xi[i]], w[xi[i]], &x, &y, &d))
+            return 0;
+        memcpy(&k[i][0], &x, 4);
+        memcpy(&k[i][1], &y, 4);
+        memcpy(&k[i][2], &d, 4);
+        v[i][0] = (x - sm_ox) * d / sm_h;   /* ponytail: widescreen's wider x left in; it bends the angles a little */
+        v[i][1] = (y - sm_oy) * d / sm_h;
+        v[i][2] = d;
+    }
+    for (i = 0; i < 3; i++) {
+        e[0][i] = v[1][i] - v[0][i];
+        e[1][i] = v[2][i] - v[0][i];
+    }
+    nrm[0] = e[0][1] * e[1][2] - e[0][2] * e[1][1];
+    nrm[1] = e[0][2] * e[1][0] - e[0][0] * e[1][2];
+    nrm[2] = e[0][0] * e[1][1] - e[0][1] * e[1][0];
+    len = sqrtf(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]);
+    for (i = 0; i < 3; i++)
+        nrm[i] = len > 0.0f ? nrm[i] / len : 0.0f;
+    for (i = 0; i < nv; i++)
+        k[i][3] = mat;
+    return nv;
+}
+
+static SmCorner *sm_find(const uint32_t *k, int add)
+{
+    uint32_t h = (k[0] * 0x9E3779B1u) ^ (k[1] * 0x85EBCA77u) ^ (k[2] * 0xC2B2AE3Du) ^ (k[3] * 0x27D4EB2Fu);
+    for (h ^= h >> 15;; h++) {
+        SmCorner *e = &sm_tab[h & (SM_SIZE - 1)];
+        if (e->gen != sm_gen) {
+            if (!add || sm_used >= SM_SIZE * 3 / 4)
+                return NULL;
+            sm_used++;
+            memcpy(e->k, k, sizeof e->k);
+            e->gen = sm_gen;
+            e->n = 0;
+            return e;
+        }
+        if (!memcmp(e->k, k, sizeof e->k))
+            return e;
+    }
+}
+
+void gpu_smooth_scan(uint32_t addr, const uint8_t *ram, uint32_t h, int32_t ofx, int32_t ofy)
+{
+    int guard = 0;
+    if (++sm_gen == 0)              /* every entry is stale again */
+        memset(sm_tab, 0, sizeof sm_tab), sm_gen = 1;
+    sm_used = 0;
+    sm_h = h ? (float)h : 1.0f;
+    sm_ox = (float)ofx / 65536.0f;
+    sm_oy = (float)ofy / 65536.0f;
+    for (;;) {
+        uint32_t hdr, cnt, k = 0;
+        memcpy(&hdr, ram + (addr & 0x1FFFFC), 4);
+        cnt = hdr >> 24;
+        while (k < cnt) {
+            uint32_t w[16], a[16], key[4][4], op;
+            int len, i, nv, ci[4], xi[4];
+            float nrm[3];
+            memcpy(&op, ram + ((addr + 4 + k * 4) & 0x1FFFFC), 4);
+            op >>= 24;
+            len = gp0_cmd_len(op);
+            if (k + (uint32_t)len > cnt || ((op >> 5) == 2 && (op & 8)) || (op >> 5) == 5)
+                break;      /* a polyline (its own length), a load (its pixels follow) */
+            for (i = 0; i < len; i++) {
+                a[i] = (addr + 4 + (k + (uint32_t)i) * 4) & 0x1FFFFC;
+                memcpy(&w[i], ram + a[i], 4);
+            }
+            nv = sm_corners(w, a, key, ci, xi, nrm);
+            for (i = 0; i < nv; i++) {
+                SmCorner *e = sm_find(key[i], 1);
+                if (e && e->n < SM_FACES) {
+                    memcpy(e->f[e->n].n, nrm, sizeof nrm);
+                    e->f[e->n++].c = w[ci[i]] & 0xFFFFFFu;
+                }
+            }
+            k += (uint32_t)len;
+        }
+        if (hdr & 0x800000 || ++guard > 0x100000)
+            break;
+        addr = hdr & 0x1FFFFC;
+    }
+}
+
+/* p (S.cmd, with cmd_addr) with its corners' averages, as a gouraud polygon: in a buffer of its own,
+ * and cmd_addr moved along; or p when nothing changes */
+static const uint32_t *sm_poly(const uint32_t *p)
+{
+    static uint32_t out[12];
+    uint32_t key[4][4], col[4], na[12], op = p[0] >> 24;
+    int ci[4], xi[4], nv, i, j, ch, changed = 0, o = 0;
+    float nrm[3];
+    if (!sm_used || !(nv = sm_corners(p, cmd_addr, key, ci, xi, nrm)))
+        return p;
+    for (i = 0; i < nv; i++) {
+        const SmCorner *e = sm_find(key[i], 0);
+        uint32_t sum[3] = { 0, 0, 0 }, n = 0, c = 0;
+        int lo[3] = { 255, 255, 255 }, hi[3] = { 0, 0, 0 };
+        col[i] = p[ci[i]] & 0xFFFFFFu;
+        for (j = 0; e && j < e->n; j++) {   /* the polygons there facing the same way */
+            const SmFace *f = &e->f[j];
+            if (fabsf(nrm[0] * f->n[0] + nrm[1] * f->n[1] + nrm[2] * f->n[2]) < SM_COS)
+                continue;
+            for (ch = 0; ch < 3; ch++) {
+                int v = (int)(f->c >> (8 * ch) & 0xFFu);
+                sum[ch] += (uint32_t)v;
+                lo[ch] = v < lo[ch] ? v : lo[ch];
+                hi[ch] = v > hi[ch] ? v : hi[ch];
+            }
+            n++;
+        }
+        if (n < 2 || hi[0] - lo[0] > SM_SPREAD || hi[1] - lo[1] > SM_SPREAD || hi[2] - lo[2] > SM_SPREAD)
+            continue;
+        for (ch = 0; ch < 3; ch++)
+            c |= (sum[ch] + n / 2) / n << (8 * ch);
+        changed |= c != col[i];
+        col[i] = c;
+    }
+    if (!changed)
+        return p;
+    for (i = 0; i < nv; i++) {      /* colour, position, texture coordinate */
+        out[o] = col[i] | (i == 0 ? (op | 0x10u) << 24 : 0);
+        na[o++] = i == 0 ? cmd_addr[0] : 0xFFFFFFFFu;
+        out[o] = p[xi[i]];
+        na[o++] = cmd_addr[xi[i]];
+        out[o] = p[xi[i] + 1];
+        na[o++] = cmd_addr[xi[i] + 1];
+    }
+    memcpy(cmd_addr, na, (size_t)o * sizeof *na);
+    return out;
+}
+#endif
+
 /* Sprites at projected points: anchors of the current and previous frame (by whole-pixel
  * position) with their sub-pixel offset, depth scale and scale centre (the projected point;
  * differs from x, y for an alias), the anchor selected for the sprite being built, and its
@@ -3921,6 +4098,10 @@ static void frame_record(const uint32_t *p, uint32_t op);
 
 static void gp0_execute(const uint32_t *p)
 {
+#if !defined(GPU_REPLAY) && !defined(GPU_BAND) && !defined(GPU_VIEW2)
+    if (g_smooth_shading && !replaying)
+        p = sm_poly(p);
+#endif
     uint32_t op = p[0] >> 24;
     cur_tag = (uint16_t)(++tag_seq & 0x3FFFu);
 
