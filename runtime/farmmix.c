@@ -58,6 +58,7 @@
 #define PATHS 0x1260u
 #define PATHS_END 0x1460u
 #define PLACE_MARGIN 200            /* around a building's place */
+#define MAX_MORE 0x4000u            /* the farm built: at most this much past the biggest stage */
 
 enum { COOP_B, KITCHEN_B, BARN_B, BIG_HOUSE_B, GREENHOUSE_B, BUILDINGS };
 
@@ -367,7 +368,24 @@ static Want *want(Want *m, uint32_t size, const Poly *q, int full, unsigned t) {
     return &m[h];
 }
 
-/* the area's size the game keeps (8005E328, after 800BCF88: a2): the biggest of the season's */
+/* the farm built: kept from the size's hook to the loaded one */
+static uint8_t *built;
+static uint32_t built_len, built_area = 0xFFFFFFFFu, built_t;
+static int built_g;
+
+static uint8_t *build(uint32_t area, unsigned t, int g, uint32_t *len);
+
+static uint32_t build_cached(uint32_t area, unsigned t, int g) {
+    if (built && built_area == area && built_t == t && built_g == g) return built_len;
+    free(built);
+    built = build(area, t, g, &built_len);
+    built_area = area; built_t = t; built_g = g;
+    return built ? built_len : 0;
+}
+
+/* the area's size the game keeps (8005E328, after 800BCF88: a2): the biggest of the season's, or
+ * the farm built if bigger (barn + greenhouse: 2 bytes more than the biggest stage; the game puts
+ * what comes after the buffer by this size, so it only moves on) */
 uint32_t farm_area_size(uint32_t entry, uint32_t size) {
     uint32_t area = (entry - AREA_TABLE) / 16u, t;
     int g;
@@ -378,7 +396,8 @@ uint32_t farm_area_size(uint32_t entry, uint32_t size) {
         uint32_t s = MEM_R32(a + 4) - MEM_R32(a);
         if (s > biggest) biggest = s;
     }
-    return biggest;
+    uint32_t need = (build_cached(area, t, g) + 3u) & ~3u;
+    return need > biggest ? need : biggest;
 }
 
 /* part 0 is in the buffer (800BCFAC): the farm built in its place */
@@ -386,8 +405,19 @@ void farm_area_loaded(uint32_t entry) {
     uint32_t area = (entry - AREA_TABLE) / 16u, t;
     int g;
     if (!wanted(area, &t, &g)) return;
+    uint32_t len = build_cached(area, t, g);
+    if (!built) return;
+    uint32_t buf = MEM_R32(BUFFER_PTR);
+    for (uint32_t k = 0; k < len; k += 4) { uint32_t w; memcpy(&w, built + k, 4); MEM_W32(buf + k, w); }
+    LOGI("farmmix: area %u built (buildings %02X, Gotz %d): %u bytes", area, t, g, len);
+}
+
+/* the farm built (NULL: the game's own) */
+static uint8_t *build(uint32_t area, unsigned t, int g, uint32_t *len) {
+    uint8_t *res = NULL;
+    *len = 0;
     int season = (int)(area & 3);
-    if (!load_season(season)) return;
+    if (!load_season(season)) return NULL;
     int gh = (t >> GREENHOUSE_B) & 1u, big = (t >> BIG_HOUSE_B) & 1u;
     int hs = big ? (gh ? 5 : 4) : 0;
     const Area *h = &stage[hs];
@@ -478,9 +508,10 @@ void farm_area_loaded(uint32_t entry) {
     uint32_t biggest = 0;
     for (int k = 0; k < STAGES; k++) if (stage[k].len > biggest) biggest = stage[k].len;
     while (tail_len && h->b[h->tail + tail_len - 1] == 0) tail_len--;   /* its padding */
-    int ok = nvert <= 0xFFFF && tail + tail_len <= biggest;
+    uint32_t end = tail + tail_len, room = (end > biggest ? end : biggest) + 4u;
+    int ok = nvert <= 0xFFFF && end <= biggest + MAX_MORE;
     if (ok) {
-        uint8_t *out = calloc(1, biggest);
+        uint8_t *out = calloc(1, room);
         memcpy(out, h->b, TMD);
         wr32(out, 4, area);
         wr32(out, TMD, rd32(h->b, TMD));
@@ -526,12 +557,11 @@ void farm_area_loaded(uint32_t entry) {
         if (g >= 0) memcpy(out + PATHS, stage[g].b + PATHS, PATHS_END - PATHS);
         if (g == GREENHOUSE_B && MEM_R32(PICKED) - 1u > GREENHOUSE_B) gotz_beside_greenhouse(out);
 
-        uint32_t buf = MEM_R32(BUFFER_PTR);
-        for (uint32_t k = 0; k < tail + tail_len; k += 4) { uint32_t w; memcpy(&w, out + k, 4); MEM_W32(buf + k, w); }
-        LOGI("farmmix: area %u built (buildings %02X, Gotz %d): %u objects, %u bytes", area, t, g, n, tail + tail_len);
-        free(out);
-    } else LOGE("farmmix: area %u too big, the game's own", area);
+        res = out;
+        *len = end;
+    } else LOGE("farmmix: area %u too big (%u of %u bytes, %u points), the game's own", area, tail + tail_len, biggest, nvert);
     free(os); free(oi); free(on); free(prims); free(vkey); free(slot); free(vert); free(ptop);
     free(shapes); free(fulls);
     for (int k = 0; k < STAGES; k++) free(taken[k]);
+    return res;
 }
