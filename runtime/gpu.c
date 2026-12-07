@@ -2411,6 +2411,11 @@ static void up3_remove(int i)
     up3.n--;
 }
 
+/* An upload over whole images: those it covers (up3_punch, while up3_keep_on), for up3_restore */
+#define UP3_KEEP 64
+static Up3 up3_keep[UP3_KEEP];
+static int up3_nkeep, up3_keep_on;
+
 /* VRAM x .. x + w - 1, y .. y + h - 1 written */
 static void up3_punch(int32_t x, int32_t y, int32_t w, int32_t h)
 {
@@ -2424,6 +2429,8 @@ static void up3_punch(int32_t x, int32_t y, int32_t w, int32_t h)
         if (x > ex1 || x1 < e->x || y > ey1 || y1 < e->y)
             continue;
         if ((x <= e->x && x1 >= ex1 && y <= e->y && y1 >= ey1) || e->nhole == UP3_HOLES) {
+            if (up3_keep_on && e->kind == UP3_UPLOAD && !e->nhole && up3_nkeep < UP3_KEEP)
+                up3_keep[up3_nkeep++] = *e;
             up3_remove(i);
             continue;
         }
@@ -2508,6 +2515,31 @@ static Up3 *up3_add(int32_t x, int32_t y, int32_t w, int32_t h)
     return e;
 }
 
+/* the upload just done covered whole images (up3_keep): each whose texels came back the same stays,
+ * newer than the upload's image, so a polygon inside it keeps its key (the farm's ground page comes
+ * as 16 pieces, and after the shipping window as one upload of them all, 64 x 256, whose key also
+ * changes from visit to visit) */
+static void up3_restore(int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    int i;
+    if (h == 1)                         /* ponytail: a row of an image sent a row at a time: kept ones would
+                                         * come after it and stop the next row joining it (up3_add) */
+        up3_nkeep = 0;
+    for (i = 0; i < up3_nkeep; i++) {
+        Up3 t = up3_keep[i];
+        if (t.x == x && t.y == y && t.w == w && t.h == h)
+            continue;                   /* (the upload's own image again) */
+        up3_hash(&t, 0);
+        if (t.id != up3_keep[i].id)
+            continue;
+        if (up3.n == UP3_N)
+            up3_remove(0);
+        t.serial = ++up3.serial;
+        up3.e[up3.n++] = t;
+    }
+    up3_nkeep = 0;
+}
+
 /* No one image holds the texels x0 .. x1, y0 .. y1: the images beside each other there (no holes, up
  * to 8; any written over since left out) that together are a rectangle holding them, as one more image (the river's water is two
  * uploads 8 halfwords wide; the mine's dug soil reads 1 texel of the image beside its own). Only
@@ -2547,7 +2579,9 @@ static const Up3 *up3_join(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
  * place copied to is an image of the texels copied from (their key; the rows turned by rot); the
  * second copy of a scroll, beside the first in both places, makes one image with it. When the strip
  * is part of an image whose other texels are at the place copied to as well (the river's water: 31
- * of its 32 rows scroll), the image is that whole one, only the rows copied turned. */
+ * of its 32 rows scroll), the image is that whole one, only the rows copied turned; all but 1 texel in
+ * 16 of them will do (the beach's sea: 63 of 64 rows copied from one of its animation frames, the
+ * row left over from another). */
 static struct { int32_t sx, sy, dx, dy, w, h; uint32_t serial; } up3_copy_last;
 
 static void up3_copied(int32_t sx, int32_t sy, int32_t dx, int32_t dy, int32_t w, int32_t h)
@@ -2583,13 +2617,15 @@ static void up3_copied(int32_t sx, int32_t sy, int32_t dx, int32_t dy, int32_t w
     e = i >= 0 ? &up3.e[i] : up3_join(sx, Sy, sx + w - 1, Sy + H - 1);
     if (e) {
         const int32_t ex = e->x, ey = e->y, ew = e->w, eh = e->h, ox = sx - ex, oy = Sy - ey, X = dx - ox, Y = Dy - oy;
-        int32_t j, c, same = X >= 0 && Y >= 0 && X + ew <= 1024 && Y + eh <= 512 && ew * eh <= 65536 &&
+        const int32_t same = X >= 0 && Y >= 0 && X + ew <= 1024 && Y + eh <= 512 && ew * eh <= 65536 &&
                              !(X < ex + ew && ex < X + ew && Y < ey + eh && ey < Y + eh);
-        for (j = 0; j < eh && same; j++)    /* the rest of it there too (the copy's own: about to be) */
-            for (c = 0; c < ew && same; c++)
-                same = (j >= oy && j < oy + H && c >= ox && c < ox + w) ||
-                       S.vram[(uint32_t)(Y + j) << 10 | (uint32_t)(X + c)] == S.vram[(uint32_t)(ey + j) << 10 | (uint32_t)(ex + c)];
-        if (same) {
+        int32_t j, c, diff = 0;
+        for (j = 0; j < eh && same && diff * 16 <= ew * eh; j++)   /* the rest of it there too (the copy's own:
+                                                                     * about to be), but for 1 texel in 16 */
+            for (c = 0; c < ew; c++)
+                diff += !((j >= oy && j < oy + H && c >= ox && c < ox + w) ||
+                          S.vram[(uint32_t)(Y + j) << 10 | (uint32_t)(X + c)] == S.vram[(uint32_t)(ey + j) << 10 | (uint32_t)(ex + c)]);
+        if (same && diff * 16 <= ew * eh) {
             Up3 *n = up3_new(X, Y, ew, eh, ex, ey, rot, UP3_COPIED);
             n->rb = oy;
             n->rh = H;
@@ -4223,8 +4259,10 @@ static void vram_write_word(uint32_t w)
                 S.gp0_state = GP0_STATE_COMMAND;
                 if (g_artfix)
                     art_fix(S.wr_x, S.wr_y, S.wr_w, S.wr_h);
-                if (g_texpack3d || g_texdump3d)
+                if (g_texpack3d || g_texdump3d) {
                     up3_add(S.wr_x, S.wr_y, S.wr_w, S.wr_h);
+                    up3_restore(S.wr_x, S.wr_y, S.wr_w, S.wr_h);
+                }
 #if VK_MAIN
                 if (g_vk)
                     VK(vkr_upload(S.wr_x, S.wr_y, S.wr_w, S.wr_h, S.vram));
@@ -4365,7 +4403,10 @@ static void gp0_execute(const uint32_t *p)
         S.wr_cx = S.wr_x;
         S.wr_cy = S.wr_y;
         S.gp0_state = GP0_STATE_VRAM_WRITE;
+        up3_nkeep = 0;
+        up3_keep_on = 1;
         vg_mark(S.wr_x, S.wr_y, S.wr_w, S.wr_h);
+        up3_keep_on = 0;
         break;
     case 6:
         S.rd_x = (int32_t)(p[1] & 0x3FFu);
