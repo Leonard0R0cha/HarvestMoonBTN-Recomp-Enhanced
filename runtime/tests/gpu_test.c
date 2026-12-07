@@ -2011,6 +2011,31 @@ static void test_texpack3d(void)
         vcopy(700, rot, 640, 0, 4, 15 - rot);
         quad3d();
         CHECK(quad3d_rows(out, rep, rot, 15) == 0, "texpack3d: 15 of a texture's 16 rows scrolled, drawn %d rows on", rot);
+        {                                             /* ... the row left over another frame's (the beach's sea) */
+            uint16_t other[4 * 16];
+            memcpy(other, img, sizeof other);
+            for (c = 0; c < 4; c++)
+                other[4 * 15 + c] ^= 0x1111u;
+            upload(640, 0, 4, 16, other);
+            rot = 6;
+            vcopy(700, 0, 640, 15 - rot, 4, rot);
+            vcopy(700, rot, 640, 0, 4, 15 - rot);
+            quad3d();
+            CHECK(quad3d_rows(out, rep, rot, 15) == 0, "texpack3d: 15 of 16 rows scrolled, the row left another frame's");
+        }
+        {                                             /* sent again, the same, inside a bigger upload (the farm's
+                                                       * ground page after the shipping window): its key kept */
+            uint16_t big[8 * 16];
+            upload(640, 0, 4, 16, img);
+            for (i = 0; i < 16; i++)
+                for (c = 0; c < 4; c++) {
+                    big[8 * i + c] = img[4 * i + c];
+                    big[8 * i + 4 + c] = (uint16_t)(i * 7 + c);
+                }
+            upload(640, 0, 8, 16, big);
+            quad3d();
+            CHECK(quad3d_rows(out, rep, 0, 16) == 0, "texpack3d: an image sent again inside a bigger upload");
+        }
     }
     {                                                 /* a replacement shown where the texels are see-through
                                                        * (colour 0) on a half-mixed polygon: mixed, not solid */

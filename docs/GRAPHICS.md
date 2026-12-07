@@ -657,7 +657,11 @@ uploaded images (`Up3` in gpu.c): an upload just below the last one, with the sa
 it one row taller, and an upload 1 halfword wide just right of the last one, as tall, makes it one
 column wider (the summit's sky and far hills are sent a column at a time). Anything written over an
 image later (another upload, a fill, a VRAM copy, drawing) punches a hole in it (8 holes and it is
-dropped). A 3D polygon is replaced when its texel box lies in one image and touches none of its holes.
+dropped). An upload that covers whole images keeps each one whose texels come back the same, newer
+than the upload's own (`up3_restore`): the farm's ground page (320,0) comes as 16x64 pieces, but after
+the shipping window the game sends all of it again as one 64x256 upload, whose key also changes from
+visit to visit; without this, the pack's images for the pieces stopped showing there.
+A 3D polygon is replaced when its texel box lies in one image and touches none of its holes.
 When no one image holds the box, the images beside each other there (up to 8, none written over) that
 together make a rectangle holding it become one more image (`up3_join`): the river's water is two
 uploads 8 halfwords wide, and the mine's dug soil reads one texel of the image next to its own. A
@@ -677,7 +681,9 @@ from (their key, U and P as above), and the second copy of a scroll, beside the 
 joins it as one image whose rows are turned: its row r is row (r + rot) mod h of the strip. When the
 strip is part of a bigger image whose other texels are at the place copied to as well (the river's water
 is 32 rows, of which the first 31 scroll; so are the mountain streams'), the image is that whole one and
-only the copied band of rows turns. A pack has one image for it, as it is in VRAM at the source (the
+only the copied band of rows turns. All but 1 texel in 16 of the rest will do: the beach's sea copies
+63 of 64 rows from one of its animation frames (16x64 at 464,32, 480,32 and 496,32; 8x32 at 488..504,96),
+and the row not copied is left from another frame, so the sea was neither dumped nor replaced. A pack has one image for it, as it is in VRAM at the source (the
 dump's x, y are the source's place); it is drawn turned
 the same way, on the CPU (`rep3_sample`) and on Vulkan (its override's pixels kept, turned with a row copy
 when the scroll moves on).
