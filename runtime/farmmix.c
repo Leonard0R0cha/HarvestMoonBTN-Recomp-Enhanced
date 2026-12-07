@@ -18,12 +18,16 @@
  * of header, mode in the 4th: the polygons with 08 in the 1st byte are the field's squares the
  * game finds by that mark), the vertices (8 bytes), and the small models up to the end.
  *
- * With the option, an area of the farm is built from the six of its season: the farm is cut in
- * squares of 1600 (by each object's middle), and a square takes its objects from the stage that
- * agrees most with the buildings standing on the ones that change something there (weighed by
- * how many polygons each changes). The events and the things placed come from stage 0 (stage 4
- * with the bigger house: its door), plus the greenhouse's door when it stands; Gotz's paths go to
- * the building paid for. Built in the game's order, the game's own area. */
+ * With the option, an area of the farm is built from the six of its season, polygon by polygon:
+ * each building changes (takes away, puts in) the polygons its stage changes, but only near
+ * itself (its place: the polygons it puts in on the squares of 1600 where it changes the most,
+ * a little wider). So a polygon is there as many times as in stage 0, plus what the buildings
+ * standing change of it. The game's own stages also move things far from the building (the
+ * greenhouse's stage puts the west fence 100 further and takes the north one away): out of the
+ * building's place, nothing changes, and the fences stay. The events and the things placed come
+ * from stage 0 (stage 4 with the bigger house: its door), plus the greenhouse's door when it
+ * stands; Gotz's paths go to the building paid for. Built in the game's order, the game's own
+ * area. */
 #include "psx.h"
 #include "psx_recomp.h"
 #include <stdlib.h>
@@ -53,13 +57,20 @@
 #define FREE_PLACED 0x8000u
 #define PATHS 0x1260u
 #define PATHS_END 0x1460u
+#define PLACE_MARGIN 200            /* around a building's place */
+#define MAX_MORE 0x4000u            /* the farm built: at most this much past the biggest stage */
 
 enum { COOP_B, KITCHEN_B, BARN_B, BIG_HOUSE_B, GREENHOUSE_B, BUILDINGS };
 
 typedef struct {
-    uint32_t ptop, nprim;
+    uint32_t ptop, nprim, first;    /* first: its first polygon in Area.poly */
     int cell;                       /* -1: no polygons */
 } Obj;
+
+typedef struct {
+    uint64_t shape, full;           /* hashes: the points (and mode); also the colours and texture */
+    int x0, x1, z0, z1;
+} Poly;
 
 typedef struct {
     uint8_t *b;
@@ -68,13 +79,18 @@ typedef struct {
     Obj *obj;
     uint64_t *geo;                  /* (cell << 40 | polygon's hash) sorted */
     uint32_t ngeo;
+    Poly *poly;                     /* ngeo of them, in the file's order */
+    uint64_t *shapes, *fulls;       /* sorted */
 } Area;
+
+typedef struct { int on, x0, x1, z0, z1; } Place;
 
 static uint32_t a_lba;              /* A_FILE.BIN */
 static int a_found;
 static int cached_season = -1;
 static Area stage[STAGES];
 static uint16_t weight[GRID * GRID][BUILDINGS];
+static Place place[BUILDINGS];
 
 static uint32_t rd32(const uint8_t *b, uint32_t o) { uint32_t v; memcpy(&v, b + o, 4); return v; }
 static void wr32(uint8_t *b, uint32_t o, uint32_t v) { memcpy(b + o, &v, 4); }
@@ -106,7 +122,7 @@ static int cmp64(const void *a, const void *b) {
 }
 
 static void free_area(Area *a) {
-    free(a->b); free(a->obj); free(a->geo);
+    free(a->b); free(a->obj); free(a->geo); free(a->poly); free(a->shapes); free(a->fulls);
     memset(a, 0, sizeof *a);
 }
 
@@ -129,12 +145,16 @@ static int load_area(Area *a, int area) {
     uint32_t total = 0;
     for (uint32_t i = 0; i < a->n; i++) total += rd32(a->b, BASE + 28u * i + 20);
     a->geo = malloc(sizeof *a->geo * (total + 1));
-    if (!a->obj || !a->geo) return 0;
+    a->poly = malloc(sizeof *a->poly * (total + 1));
+    a->shapes = malloc(sizeof *a->shapes * (total + 1));
+    a->fulls = malloc(sizeof *a->fulls * (total + 1));
+    if (!a->obj || !a->geo || !a->poly || !a->shapes || !a->fulls) return 0;
     for (uint32_t i = 0; i < a->n; i++) {
         Obj *o = &a->obj[i];
         o->ptop = rd32(a->b, BASE + 28u * i + 16);
         o->nprim = rd32(a->b, BASE + 28u * i + 20);
         uint32_t p = BASE + o->ptop, first = a->ngeo;
+        o->first = first;
         int x0 = 1 << 30, x1 = -(1 << 30), z0 = 1 << 30, z1 = -(1 << 30);
         for (uint32_t k = 0; k < o->nprim; k++) {
             int nv;
@@ -145,16 +165,27 @@ static int load_area(Area *a, int area) {
             if (p + 4 + sz > a->len) return 0;
             uint8_t m = mode & (uint8_t)~3u;
             uint64_t h = fnv(0xCBF29CE484222325ull, &m, 1);
+            Poly *q = &a->poly[a->ngeo];
+            q->x0 = q->z0 = 1 << 30; q->x1 = q->z1 = -(1 << 30);
             for (int v = 0; v < nv; v++) {
                 uint16_t ix; memcpy(&ix, a->b + p + 4 + sz - 8 + 2 * v, 2);
                 if (ix >= a->nvert) return 0;
                 int16_t xyz[3]; memcpy(xyz, a->b + BASE + a->vtop + 8u * ix, 6);
                 h = fnv(h, xyz, 6);
-                if (xyz[0] < x0) x0 = xyz[0];
-                if (xyz[0] > x1) x1 = xyz[0];
-                if (xyz[2] < z0) z0 = xyz[2];
-                if (xyz[2] > z1) z1 = xyz[2];
+                if (xyz[0] < q->x0) q->x0 = xyz[0];
+                if (xyz[0] > q->x1) q->x1 = xyz[0];
+                if (xyz[2] < q->z0) q->z0 = xyz[2];
+                if (xyz[2] > q->z1) q->z1 = xyz[2];
             }
+            if (q->x0 < x0) x0 = q->x0;
+            if (q->x1 > x1) x1 = q->x1;
+            if (q->z0 < z0) z0 = q->z0;
+            if (q->z1 > z1) z1 = q->z1;
+            /* the whole polygon but its points' numbers (they differ from stage to stage) */
+            q->shape = h;
+            q->full = fnv(fnv(h, a->b + p, 1), a->b + p + 4, sz - 8);
+            a->shapes[a->ngeo] = q->shape;
+            a->fulls[a->ngeo] = q->full;
             a->geo[a->ngeo++] = h & 0xFFFFFFFFFFull;
             p += 4 + sz;
         }
@@ -167,7 +198,49 @@ static int load_area(Area *a, int area) {
         }
     }
     qsort(a->geo, a->ngeo, sizeof *a->geo, cmp64);
+    qsort(a->shapes, a->ngeo, sizeof *a->shapes, cmp64);
+    qsort(a->fulls, a->ngeo, sizeof *a->fulls, cmp64);
     return 1;
+}
+
+/* how many times a hash is in a sorted list */
+static int count(const uint64_t *v, uint32_t n, uint64_t k) {
+    uint32_t lo = 0, hi = n;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (v[m] < k) lo = m + 1; else hi = m; }
+    uint32_t a = lo;
+    hi = n;
+    while (lo < hi) { uint32_t m = (lo + hi) / 2; if (v[m] <= k) lo = m + 1; else hi = m; }
+    return (int)(lo - a);
+}
+
+static int cell_of(const Poly *q) {
+    int cx = floordiv(floordiv(q->x0 + q->x1, 2), CELL) + GRID / 2, cz = floordiv(floordiv(q->z0 + q->z1, 2), CELL) + GRID / 2;
+    return cx < 0 || cx >= GRID || cz < 0 || cz >= GRID ? -1 : cx * GRID + cz;
+}
+
+/* each building's place: around the polygons it puts in on the squares where it changes the most
+ * (a quarter of its most, or more) */
+static void find_places(void) {
+    for (int i = 0; i < BUILDINGS; i++) {
+        Place *pl = &place[i];
+        memset(pl, 0, sizeof *pl);
+        int most = 0;
+        for (int c = 0; c < GRID * GRID; c++) if (weight[c][i] > most) most = weight[c][i];
+        if (!most) continue;
+        const Area *a = &stage[i], *b = &stage[i + 1];
+        for (uint32_t k = 0; k < b->ngeo; k++) {
+            const Poly *q = &b->poly[k];
+            int c = cell_of(q);
+            if (c < 0 || weight[c][i] * 4 < most) continue;
+            if (count(b->shapes, b->ngeo, q->shape) <= count(a->shapes, a->ngeo, q->shape)) continue;
+            if (!pl->on) { pl->on = 1; pl->x0 = q->x0; pl->x1 = q->x1; pl->z0 = q->z0; pl->z1 = q->z1; continue; }
+            if (q->x0 < pl->x0) pl->x0 = q->x0;
+            if (q->x1 > pl->x1) pl->x1 = q->x1;
+            if (q->z0 < pl->z0) pl->z0 = q->z0;
+            if (q->z1 > pl->z1) pl->z1 = q->z1;
+        }
+        pl->x0 -= PLACE_MARGIN; pl->x1 += PLACE_MARGIN; pl->z0 -= PLACE_MARGIN; pl->z1 += PLACE_MARGIN;
+    }
 }
 
 /* how many polygons each building changes in each square (stage i to i + 1) */
@@ -203,6 +276,7 @@ static int load_season(int season) {
             return 0;
         }
     weigh();
+    find_places();
     cached_season = season;
     return 1;
 }
@@ -258,20 +332,60 @@ static int wanted(uint32_t area, unsigned *t, int *g) {
     return !(in_order && (*g < 0 || *g == k));
 }
 
-static int pick(int cell, unsigned t) {
-    int best = 0, best_score = -1, best_dist = 99;
+/* how many times a polygon should be there: as in stage 0, plus what the buildings standing
+ * change of it in their places (no less than none, no more than in any stage). A building takes
+ * a polygon away only when the whole of it is in its place, and puts one in when its middle is:
+ * the ground the greenhouse's stage puts again a little wider between the west fence and the
+ * greenhouse (x -8400..-8000, its middle on the place's edge) was taken away and not put back,
+ * a hole. */
+static int should(const Poly *q, int full, unsigned t) {
+    int cx = floordiv(q->x0 + q->x1, 2), cz = floordiv(q->z0 + q->z1, 2);
+    uint64_t k = full ? q->full : q->shape;
+    int c[STAGES], most = 0;
     for (int s = 0; s < STAGES; s++) {
-        unsigned have = (1u << s) - 1u;
-        int score = 0;
-        for (int i = 0; i < BUILDINGS; i++)
-            if (((have >> i) & 1u) == ((t >> i) & 1u)) score += weight[cell][i];
-        int dist = __builtin_popcount(have ^ t);
-        if (score > best_score || (score == best_score && dist < best_dist)) { best = s; best_score = score; best_dist = dist; }
+        c[s] = full ? count(stage[s].fulls, stage[s].ngeo, k) : count(stage[s].shapes, stage[s].ngeo, k);
+        if (c[s] > most) most = c[s];
     }
-    return best;
+    int v = c[0];
+    for (int i = 0; i < BUILDINGS; i++) {
+        const Place *pl = &place[i];
+        int d = c[i + 1] - c[i];
+        if (!(t >> i & 1u) || !pl->on || !d) continue;
+        if (d < 0 ? q->x0 >= pl->x0 && q->x1 <= pl->x1 && q->z0 >= pl->z0 && q->z1 <= pl->z1
+                  : cx >= pl->x0 && cx <= pl->x1 && cz >= pl->z0 && cz <= pl->z1)
+            v += d;
+    }
+    return v < 0 ? 0 : v > most ? most : v;
 }
 
-/* the area's size the game keeps (8005E328, after 800BCF88: a2): the biggest of the season's */
+typedef struct { uint64_t key; int need, used, on; } Want;
+
+static Want *want(Want *m, uint32_t size, const Poly *q, int full, unsigned t) {
+    uint64_t k = full ? q->full : q->shape;
+    uint32_t h = (uint32_t)(k ^ k >> 32) & (size - 1);
+    while (m[h].on && m[h].key != k) h = (h + 1) & (size - 1);
+    if (!m[h].on) { m[h].on = 1; m[h].key = k; m[h].need = should(q, full, t); }
+    return &m[h];
+}
+
+/* the farm built: kept from the size's hook to the loaded one */
+static uint8_t *built;
+static uint32_t built_len, built_area = 0xFFFFFFFFu, built_t;
+static int built_g;
+
+static uint8_t *build(uint32_t area, unsigned t, int g, uint32_t *len);
+
+static uint32_t build_cached(uint32_t area, unsigned t, int g) {
+    if (built && built_area == area && built_t == t && built_g == g) return built_len;
+    free(built);
+    built = build(area, t, g, &built_len);
+    built_area = area; built_t = t; built_g = g;
+    return built ? built_len : 0;
+}
+
+/* the area's size the game keeps (8005E328, after 800BCF88: a2): the biggest of the season's, or
+ * the farm built if bigger (barn + greenhouse: 2 bytes more than the biggest stage; the game puts
+ * what comes after the buffer by this size, so it only moves on) */
 uint32_t farm_area_size(uint32_t entry, uint32_t size) {
     uint32_t area = (entry - AREA_TABLE) / 16u, t;
     int g;
@@ -282,7 +396,8 @@ uint32_t farm_area_size(uint32_t entry, uint32_t size) {
         uint32_t s = MEM_R32(a + 4) - MEM_R32(a);
         if (s > biggest) biggest = s;
     }
-    return biggest;
+    uint32_t need = (build_cached(area, t, g) + 3u) & ~3u;
+    return need > biggest ? need : biggest;
 }
 
 /* part 0 is in the buffer (800BCFAC): the farm built in its place */
@@ -290,27 +405,58 @@ void farm_area_loaded(uint32_t entry) {
     uint32_t area = (entry - AREA_TABLE) / 16u, t;
     int g;
     if (!wanted(area, &t, &g)) return;
+    uint32_t len = build_cached(area, t, g);
+    if (!built) return;
+    uint32_t buf = MEM_R32(BUFFER_PTR);
+    for (uint32_t k = 0; k < len; k += 4) { uint32_t w; memcpy(&w, built + k, 4); MEM_W32(buf + k, w); }
+    LOGI("farmmix: area %u built (buildings %02X, Gotz %d): %u bytes", area, t, g, len);
+}
+
+/* the farm built (NULL: the game's own) */
+static uint8_t *build(uint32_t area, unsigned t, int g, uint32_t *len) {
+    uint8_t *res = NULL;
+    *len = 0;
     int season = (int)(area & 3);
-    if (!load_season(season)) return;
+    if (!load_season(season)) return NULL;
     int gh = (t >> GREENHOUSE_B) & 1u, big = (t >> BIG_HOUSE_B) & 1u;
     int hs = big ? (gh ? 5 : 4) : 0;
     const Area *h = &stage[hs];
-    uint8_t choice[GRID * GRID];
-    for (int c = 0; c < GRID * GRID; c++) choice[c] = (uint8_t)pick(c, t);
 
-    /* the objects: the header stage's in its order (the field's squares keep theirs), then the
-     * squares taken from other stages */
-    uint32_t cap = 0;
-    for (int k = 0; k < STAGES; k++) cap += stage[k].n;
-    uint8_t *os = malloc(cap); uint32_t *oi = malloc(cap * sizeof *oi);
+    /* which polygons: each wanted as many times as it should be, the header stage's first */
+    uint32_t total = 0, cap = 0;
+    for (int k = 0; k < STAGES; k++) { total += stage[k].ngeo; cap += stage[k].n; }
+    uint32_t msize = 1; while (msize < total * 2 + 16) msize <<= 1;
+    Want *shapes = calloc(msize, sizeof *shapes), *fulls = calloc(msize, sizeof *fulls);
+    uint8_t *taken[STAGES];
+    for (int k = 0; k < STAGES; k++) taken[k] = calloc(stage[k].ngeo + 1, 1);
+    int order[STAGES], no = 0;
+    order[no++] = hs;
+    for (int k = 0; k < STAGES; k++) if (k != hs) order[no++] = k;
+    for (int pass = 0; pass < 2; pass++)       /* 2nd: the shape, in other colours if need be */
+        for (int oo = 0; oo < STAGES; oo++) {
+            const Area *a = &stage[order[oo]];
+            for (uint32_t k = 0; k < a->ngeo; k++) {
+                if (taken[order[oo]][k]) continue;
+                const Poly *q = &a->poly[k];
+                Want *ws = want(shapes, msize, q, 0, t), *wf = want(fulls, msize, q, 1, t);
+                if (ws->used >= ws->need || (pass == 0 && wf->used >= wf->need)) continue;
+                ws->used++; wf->used++;
+                taken[order[oo]][k] = 1;
+            }
+        }
+
+    /* the objects: the header stage's all in its order (the field's squares keep theirs), then
+     * the others with polygons taken */
+    uint8_t *os = malloc(cap); uint32_t *oi = malloc(cap * sizeof *oi), *on = malloc(cap * sizeof *on);
     uint32_t n = 0;
-    for (uint32_t i = 0; i < h->n; i++)
-        if (h->obj[i].cell < 0 || choice[h->obj[i].cell] == hs) { os[n] = (uint8_t)hs; oi[n++] = i; }
-    for (int c = 0; c < GRID * GRID; c++) {
-        if (choice[c] == hs) continue;
-        const Area *a = &stage[choice[c]];
-        for (uint32_t i = 0; i < a->n; i++)
-            if (a->obj[i].cell == c) { os[n] = choice[c]; oi[n++] = i; }
+    for (int oo = 0; oo < STAGES; oo++) {
+        const Area *a = &stage[order[oo]];
+        for (uint32_t i = 0; i < a->n; i++) {
+            const Obj *o = &a->obj[i];
+            uint32_t c = 0;
+            for (uint32_t k = 0; k < o->nprim; k++) c += taken[order[oo]][o->first + k];
+            if (c || oo == 0) { os[n] = (uint8_t)order[oo]; oi[n] = i; on[n++] = c; }
+        }
     }
 
     /* polygons and one pool of vertices (the same point once) */
@@ -319,7 +465,11 @@ void farm_area_loaded(uint32_t entry) {
         const Area *a = &stage[os[j]];
         const Obj *o = &a->obj[oi[j]];
         uint32_t p = BASE + o->ptop;
-        for (uint32_t k = 0; k < o->nprim; k++) { int nv; uint32_t s = 4 + prim_size(a->b[p + 3], &nv); psz += s; p += s; maxv += (uint32_t)nv; }
+        for (uint32_t k = 0; k < o->nprim; k++) {
+            int nv; uint32_t s = 4 + prim_size(a->b[p + 3], &nv);
+            if (taken[os[j]][o->first + k]) { psz += s; maxv += (uint32_t)nv; }
+            p += s;
+        }
     }
     uint32_t head = 28u * n + 4u + 8u * n;
     uint8_t *prims = malloc(psz ? psz : 1);
@@ -337,6 +487,7 @@ void farm_area_loaded(uint32_t entry) {
         ptop[j] = head + pp;
         for (uint32_t k = 0; k < o->nprim; k++) {
             int nv; uint32_t s = 4 + prim_size(a->b[p + 3], &nv);
+            if (!taken[os[j]][o->first + k]) { p += s; continue; }
             memcpy(prims + pp, a->b + p, s);
             for (int v = 0; v < nv; v++) {
                 uint16_t ix; memcpy(&ix, a->b + p + s - 8 + 2 * v, 2);
@@ -357,9 +508,10 @@ void farm_area_loaded(uint32_t entry) {
     uint32_t biggest = 0;
     for (int k = 0; k < STAGES; k++) if (stage[k].len > biggest) biggest = stage[k].len;
     while (tail_len && h->b[h->tail + tail_len - 1] == 0) tail_len--;   /* its padding */
-    int ok = nvert <= 0xFFFF && tail + tail_len <= biggest;
+    uint32_t end = tail + tail_len, room = (end > biggest ? end : biggest) + 4u;
+    int ok = nvert <= 0xFFFF && end <= biggest + MAX_MORE;
     if (ok) {
-        uint8_t *out = calloc(1, biggest);
+        uint8_t *out = calloc(1, room);
         memcpy(out, h->b, TMD);
         wr32(out, 4, area);
         wr32(out, TMD, rd32(h->b, TMD));
@@ -369,7 +521,7 @@ void farm_area_loaded(uint32_t entry) {
             uint32_t r = BASE + 28u * j;
             const Area *a = &stage[os[j]];
             wr32(out, r, vtop); wr32(out, r + 4, nvert); wr32(out, r + 8, ntop); wr32(out, r + 12, 0);
-            wr32(out, r + 16, ptop[j]); wr32(out, r + 20, a->obj[oi[j]].nprim); wr32(out, r + 24, 0);
+            wr32(out, r + 16, ptop[j]); wr32(out, r + 20, on[j]); wr32(out, r + 24, 0);
             memcpy(out + BASE + 28u * n + 4u + 8u * j, a->b + BASE + 28u * a->n + 4u + 8u * oi[j], 8);
         }
         wr32(out, BASE + 28u * n, rd32(h->b, BASE + 28u * h->n));
@@ -405,10 +557,11 @@ void farm_area_loaded(uint32_t entry) {
         if (g >= 0) memcpy(out + PATHS, stage[g].b + PATHS, PATHS_END - PATHS);
         if (g == GREENHOUSE_B && MEM_R32(PICKED) - 1u > GREENHOUSE_B) gotz_beside_greenhouse(out);
 
-        uint32_t buf = MEM_R32(BUFFER_PTR);
-        for (uint32_t k = 0; k < tail + tail_len; k += 4) { uint32_t w; memcpy(&w, out + k, 4); MEM_W32(buf + k, w); }
-        LOGI("farmmix: area %u built (buildings %02X, Gotz %d): %u objects, %u bytes", area, t, g, n, tail + tail_len);
-        free(out);
-    } else LOGE("farmmix: area %u too big, the game's own", area);
-    free(os); free(oi); free(prims); free(vkey); free(slot); free(vert); free(ptop);
+        res = out;
+        *len = end;
+    } else LOGE("farmmix: area %u too big (%u of %u bytes, %u points), the game's own", area, tail + tail_len, biggest, nvert);
+    free(os); free(oi); free(on); free(prims); free(vkey); free(slot); free(vert); free(ptop);
+    free(shapes); free(fulls);
+    for (int k = 0; k < STAGES; k++) free(taken[k]);
+    return res;
 }
