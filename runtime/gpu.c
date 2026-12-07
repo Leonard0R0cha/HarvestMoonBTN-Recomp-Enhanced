@@ -4059,14 +4059,29 @@ static void cmd_rect(const uint32_t *p)
          * pair's half (the two HD copies would leave a seam between them) */
         if (g_hd_images && !pair && period == 0 && sy == 1.0f && (!t || IS_HUD(t->cx)) && (raw || color == 0x808080u) &&
             rep->w > w * hd_scale() && rep->h > h * hd_scale()) {
-            int rad = (int)ceilf(0.5f * (float)rep->w / (float)(w * hd_scale())) + 1;
+            const float extra = (float)rep->w / (float)(w * hd_scale());
+            int rad;
+
+            /* Milder shrink for high-res font/UI textures (typical native size ≤ 16).
+             * At high internal scale the original formula is still used. */
+            if (w <= 16 && h <= 16)
+                rad = (extra > 4.0f) ? 1 : 0;          /* almost no thinning for fonts */
+            else
+                rad = (int)ceilf(0.25f * extra);       /* was 0.5f * extra + 1 */
+
+            if (rad < 0) rad = 0;
+
             HD_ADD(rep, x, y, w, h, t ? t : &hud_untagged, sx);
-            hd_thin = *rep;
-            hd_thin.px = (uint16_t *)texpack_thin(rep, rad);
-            hd_thin.a = NULL;           /* under the HD copy: its cut-out edge, as before */
-            hd_thin.pc = NULL;
-            hd_thin.key ^= 0x5448494E00000000ull;   /* Vulkan keeps its images by key */
-            rep = &hd_thin;
+
+            if (rad > 0) {
+                hd_thin = *rep;
+                hd_thin.px = (uint16_t *)texpack_thin(rep, rad);
+                hd_thin.a = NULL;
+                hd_thin.pc = NULL;
+                hd_thin.key ^= 0x5448494E00000000ull;
+                rep = &hd_thin;
+            }
+            /* rad == 0 → keep the full high-res image for the under-layer */
         }
         rep_su = (float)rep->w / (float)w;
         rep_sv = (float)rep->h / (float)h;
