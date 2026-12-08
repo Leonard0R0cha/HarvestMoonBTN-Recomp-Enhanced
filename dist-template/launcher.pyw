@@ -8,6 +8,9 @@ English, Portuguese or Spanish, as the system until a flag in the header picks o
 import os, re, struct, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else __file__))  # also as Launcher.exe
+IS_MAC = sys.platform == 'darwin'
+if IS_MAC and getattr(sys, 'frozen', False) and '.app/Contents/' in HERE:
+    HERE = os.path.dirname(HERE[:HERE.index('.app/Contents/') + 4])     # the folder the .app is in
 INI = os.path.join(HERE, 'hmbtn.ini')
 EXE = os.path.join(HERE, 'HarvestMoonBTN.exe' if os.name == 'nt' else 'HarvestMoonBTN')
 # the launcher's release: .github/workflows/release.yml publishes it on GitHub as v<VERSION>, with the Windows
@@ -34,15 +37,15 @@ else:
 if not os.path.isfile(os.path.join(SRC, 'build.py')):
     SRC = None
 
-if getattr(sys, 'frozen', False) and sys.platform.startswith('linux') and not os.environ.get('SSL_CERT_FILE'):
-    # the OpenSSL inside the Linux launcher looks for CA certificates where the build machine (Ubuntu) keeps
+if getattr(sys, 'frozen', False) and (IS_MAC or sys.platform.startswith('linux')) and not os.environ.get('SSL_CERT_FILE'):
+    # the OpenSSL inside the Linux and macOS launchers looks for CA certificates where the build machine (Ubuntu) keeps
     # them, so on Fedora, Bazzite, openSUSE... every https download fails "certificate verify failed". Point
     # it at this system's bundle; the environment also reaches the build scripts the Build page starts
     for _ca in ('/etc/ssl/certs/ca-certificates.crt',              # Debian, Ubuntu, Arch, Gentoo, Fedora 4x
                 '/etc/pki/tls/certs/ca-bundle.crt',                # older Fedora, RHEL
                 '/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem',
                 '/etc/ssl/ca-bundle.pem',                          # openSUSE
-                '/etc/ssl/cert.pem'):                              # Alpine, Void
+                '/etc/ssl/cert.pem'):                              # Alpine, Void, macOS
         if os.path.isfile(_ca):
             os.environ['SSL_CERT_FILE'] = _ca
             break
@@ -1402,14 +1405,18 @@ def copy_sources():
 
 def build_commands(disc, make_pak, lang):
     """the Build page's commands (run in WORK) and their environment: the compiler, downloaded (Linux: Zig,
-    unless a launcher.pyw on a PC with its own compiler), then build.py into this folder"""
+    unless a launcher.pyw on a PC with its own compiler; macOS: always the system's), then build.py into this
+    folder"""
     import shutil
-    own_cc = os.name != 'nt' and not getattr(sys, 'frozen', False) and shutil.which('cc')
+    own_cc = IS_MAC or (os.name != 'nt' and not getattr(sys, 'frozen', False) and shutil.which('cc'))
     cmds = [] if own_cc else [[sys.executable, os.path.join(WORK, 'tools', 'fetch_deps.py'), '--min']]
     cmds.append([sys.executable, os.path.join(WORK, 'build.py'), '--into', HERE] +
                 (['--disc', disc] if disc else []) + (['--pak'] if make_pak else []) +
                 (['--lang', lang] if lang != 'en' else []))
-    return cmds, dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1', PYTHONUNBUFFERED='1', PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1', PYTHONUNBUFFERED='1', PYTHONIOENCODING='utf-8')
+    if IS_MAC:      # an app opened from the Finder does not get Homebrew's folders (sdl2-config) in its PATH
+        env['PATH'] = os.pathsep.join([env.get('PATH', os.defpath), '/opt/homebrew/bin', '/usr/local/bin'])
+    return cmds, env
 
 
 # RecompLauncher (recomplauncher.json): "--prepare --disc=<image>" is the Build page without a window. It
@@ -2838,8 +2845,8 @@ def main():
     build()
     if rebuild:
         start_build()
-    elif getattr(sys, 'frozen', False) and not live and os.environ.get('RECOMPLAUNCHER') != '1':
-        check_updates()     # only an exe can replace itself; RecompLauncher brings its updates itself
+    elif getattr(sys, 'frozen', False) and not IS_MAC and not live and os.environ.get('RECOMPLAUNCHER') != '1':
+        check_updates()     # only an exe can replace itself (not a .app yet); RecompLauncher brings its own
     check_portraits()
     root.mainloop()
 

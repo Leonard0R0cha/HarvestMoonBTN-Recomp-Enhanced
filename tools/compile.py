@@ -71,6 +71,8 @@ def build(release=False, linux_cross=False, clean=False, jobs=None):
         cc = [cc]
     else:
         cc = os.environ.get('CC', 'cc')
+        if IS_MAC and not (shutil.which('sdl2-config') or shutil.which('pkg-config')):
+            sys.exit('SDL2 not found. Install it with Homebrew (https://brew.sh):  brew install sdl2')
         try:
             sdl_cflags = subprocess.check_output(['sdl2-config', '--cflags'], text=True).split()
             sdl_libs = subprocess.check_output(['sdl2-config', '--libs'], text=True).split()
