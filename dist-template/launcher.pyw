@@ -839,6 +839,8 @@ UI = {
         'need_addr': 'Fill in the host address first.',
         'build': 'Build from my disc', 'build_sub': 'Makes the PC game from your own disc image, here in this '
         'folder. The first time, it also downloads the compiler (about 65 MB, checked file by file).',
+        'build_sub_mac': 'Makes the Mac game from your own disc image, here in this folder. It uses the '
+        "compiler of Apple's command line tools and SDL2 from Homebrew.",
         'pak': 'Data pack', 'pak_d': "Also copies the game's data into HarvestMoonBTN.pak: the disc image is not "
         'needed afterwards.',
         'build_btn': 'Build the game', 'building': 'Building... (this takes a few minutes)',
@@ -966,6 +968,8 @@ UI = {
         'need_addr': 'Preencha o endereço do anfitrião primeiro.',
         'build': 'Montar do meu disco', 'build_sub': 'Faz o jogo de PC a partir da imagem do seu próprio disco, '
         'aqui nesta pasta. Na primeira vez, também baixa o compilador (uns 65 MB, conferido arquivo por arquivo).',
+        'build_sub_mac': 'Faz o jogo de Mac a partir da imagem do seu próprio disco, aqui nesta pasta. Usa o '
+        'compilador das ferramentas de linha de comando da Apple e o SDL2 do Homebrew.',
         'pak': 'Pacote de dados', 'pak_d': 'Também copia os dados do jogo para HarvestMoonBTN.pak: depois a imagem '
         'do disco não é mais necessária.',
         'build_btn': 'Montar o jogo', 'building': 'Montando... (leva alguns minutos)',
@@ -1094,6 +1098,8 @@ UI = {
         'build': 'Crear desde mi disco', 'build_sub': 'Hace el juego de PC a partir de la imagen de tu propio '
         'disco, aquí en esta carpeta. La primera vez también descarga el compilador (unos 65 MB, comprobado '
         'archivo por archivo).',
+        'build_sub_mac': 'Hace el juego de Mac a partir de la imagen de tu propio disco, aquí en esta carpeta. '
+        'Usa el compilador de las herramientas de línea de comandos de Apple y el SDL2 de Homebrew.',
         'pak': 'Paquete de datos', 'pak_d': 'También copia los datos del juego a HarvestMoonBTN.pak: después la '
         'imagen del disco ya no hace falta.',
         'build_btn': 'Crear el juego', 'building': 'Creando... (tarda unos minutos)',
@@ -2406,7 +2412,7 @@ def main():
         lang_marks()
 
     def build_page(parent):
-        page_head(parent, T('build'), T('build_sub'))
+        page_head(parent, T('build'), T('build_sub_mac' if IS_MAC else 'build_sub'))
         c = card(parent)
         option_row(c, 'disc', 'file', *TEXT[state['lang']]['disc'], True)
         option_row(c, 'build_pak', 'bool', T('pak'), T('pak_d'), False)
