@@ -22,6 +22,9 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <strings.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #define mkdir_one(p) mkdir(p, 0755)
 #endif
 
@@ -107,6 +110,9 @@ const char *exe_dir_path(void) { return exe_dir; }
 static void find_exe_dir(const char *argv0) {
 #ifdef _WIN32
     GetModuleFileNameA(NULL, exe_dir, sizeof exe_dir);
+#elif defined(__APPLE__)
+    uint32_t size = sizeof exe_dir;
+    if (_NSGetExecutablePath(exe_dir, &size)) snprintf(exe_dir, sizeof exe_dir, "%s", argv0);
 #else
     ssize_t n = readlink("/proc/self/exe", exe_dir, sizeof exe_dir - 1);
     if (n > 0) exe_dir[n] = 0; else snprintf(exe_dir, sizeof exe_dir, "%s", argv0);

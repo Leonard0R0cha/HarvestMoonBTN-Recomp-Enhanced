@@ -109,7 +109,7 @@ def package(name, files, pak=None, disc_path=None, make_zip=False, dist=None, in
     # the launcher built from it (PyInstaller), for players without Python
     # (the one for the folder's system: a cross-built Linux folder has none, only launcher.pyw)
     launcher = 'HarvestMoonBTN-Launcher-Linux' if 'Linux' in name else 'HarvestMoonBTN-Launcher.exe'
-    if os.path.isfile(os.path.join(TPL, launcher)):
+    if 'macOS' not in name and os.path.isfile(os.path.join(TPL, launcher)):
         copy_in_use(os.path.join(TPL, launcher), os.path.join(out, launcher))
     # the launcher's own pictures (any it also finds there from elsewhere are kept)
     assets = os.path.join(TPL, 'launcher-assets')

@@ -209,6 +209,23 @@ renderer. To build the Linux version on Windows instead (cross-compiling with
 [Zig](https://ziglang.org)), run `python tools\fetch_deps.py --linux` once and then
 `python build.py --linux`.
 
+### macOS (experimental)
+
+Not tested on a Mac yet. There is no launcher exe and the Vulkan renderer has no macOS support, so
+keep `renderer = cpu` (the default). Python 3.8+, the Xcode command line tools and SDL2:
+
+```sh
+xcode-select --install
+brew install python sdl2
+
+git clone https://github.com/d4rksp4rt4n/HMBTN-ReFarmed.git
+cd HMBTN-ReFarmed
+python3 build.py
+```
+
+The result is in `dist/HarvestMoonBTN-macOS-arm64/` (`-x64` on an Intel Mac); run
+`./HarvestMoonBTN` there.
+
 ### Build options
 
 ```

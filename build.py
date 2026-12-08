@@ -31,6 +31,7 @@ usage: python build.py [--disc PATH] [--lang pt|id|de|es|ja] [--pak] [--zip] [--
 
 Windows needs the toolchain in deps/ first:  python tools/fetch_deps.py
 Linux needs a C compiler and the SDL2 development package (e.g. apt install build-essential libsdl2-dev).
+macOS (experimental) needs the Xcode command line tools and SDL2 (xcode-select --install; brew install sdl2).
 """
 import glob, hashlib, os, platform, shutil, subprocess, sys
 
@@ -462,7 +463,10 @@ def main():
     if lang != 'en' and lang not in TRANSLATIONS:
         sys.exit('--lang: en%s' % ''.join(', ' + k for k in TRANSLATIONS))
     lang = None if lang == 'en' else lang
-    name = 'HarvestMoonBTN-%s-x64%s' % ('Linux' if linux else 'Windows', '-debug' if opt('--debug') else '')
+    system, arch = 'Linux' if linux else 'Windows', 'x64'
+    if platform.system() == 'Darwin':
+        system, arch = 'macOS', 'arm64' if platform.machine() == 'arm64' else 'x64'
+    name = 'HarvestMoonBTN-%s-%s%s' % (system, arch, '-debug' if opt('--debug') else '')
     into = args[args.index('--into') + 1] if '--into' in args else None
     out_dir = os.path.abspath(into) if into else os.path.join(ROOT, 'dist', name)   # where package() puts it
 
@@ -479,7 +483,7 @@ def main():
     recompile(opt('--clean'), lang, extract_dir)
     exe = native.build(release=not opt('--debug'), linux_cross=opt('--linux'), clean=opt('--clean'), jobs=jobs)
     pak = make_pak(img[:-4] + '.cue' if lang else disc_path) if opt('--pak') else None
-    if not opt('--linux'):              # (PyInstaller builds for the system it runs on)
+    if not opt('--linux') and platform.system() != 'Darwin':   # (PyInstaller builds for the system it runs on)
         build_launcher()
 
     files = [(exe, os.path.basename(exe))]

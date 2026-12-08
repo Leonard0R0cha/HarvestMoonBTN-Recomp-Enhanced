@@ -30,11 +30,17 @@ SDL_DYN_FUNCS(SDL_DYN_DECL)
 SDL_DYN_OPTIONAL(SDL_DYN_DECL)
 
 static const char *sdl_dyn_load(void) {
+#ifdef __APPLE__
+    /* Homebrew's folders are not on dyld's search path: /opt/homebrew (Apple Silicon), /usr/local (Intel) */
+    static const char *names[] = { "libSDL2-2.0.0.dylib", "/opt/homebrew/lib/libSDL2-2.0.0.dylib",
+                                   "/usr/local/lib/libSDL2-2.0.0.dylib" };
+#else
     static const char *names[] = { "libSDL2-2.0.so.0", "libSDL2-2.0.so", "libSDL2.so" };
+#endif
     void *h = NULL;
     for (unsigned i = 0; i < sizeof names / sizeof *names && !h; i++) h = dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
     if (!h) return "SDL2 was not found. Please install it (e.g. 'sudo apt install libsdl2-2.0-0', "
-                   "'sudo dnf install SDL2' or 'sudo pacman -S sdl2').";
+                   "'sudo dnf install SDL2', 'sudo pacman -S sdl2' or, on macOS, 'brew install sdl2').";
 #define SDL_DYN_LOAD(f) if (!(dyn_##f = (__typeof__(dyn_##f))dlsym(h, #f))) return "SDL2 is too old: missing " #f;
     SDL_DYN_FUNCS(SDL_DYN_LOAD)
 #define SDL_DYN_LOAD_OPTIONAL(f) dyn_##f = (__typeof__(dyn_##f))dlsym(h, #f);
