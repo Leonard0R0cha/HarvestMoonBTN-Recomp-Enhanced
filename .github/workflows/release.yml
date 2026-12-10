@@ -151,8 +151,62 @@ jobs:
           name: linux
           path: dist-template/HarvestMoonBTN-Launcher-Linux
 
+  macos:
+    # Apple Silicon. Experimental: the .app is not notarized and does not update itself
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - run: brew list sdl2 >/dev/null 2>&1 || brew list sdl2-compat >/dev/null 2>&1 || brew install sdl2
+
+      - run: python tools/run_tests.py
+
+      # compile and link the whole runtime with Apple's toolchain, with a stand-in for the game's code
+      - name: The runtime links
+        run: |
+          mkdir -p generated
+          : > generated/funcs.h
+          cat > generated/stub.c <<'EOF'
+          #include "psx_recomp.h"
+          const ModuleDesc g_modules[1];
+          const int g_num_modules;
+          const int g_game_lang;
+          const char g_game_lang_tag[] = "HMBTN-LANG en";
+          EOF
+          python tools/compile.py --release
+          rm -rf generated build
+
+      - run: python -c "import tkinter; print('Tk', tkinter.TkVersion)"
+
+      - run: python -m pip install pyinstaller==6.22.3 pillow
+
+      - run: python tools/build_launcher.py
+
+      - name: Check the version
+        env:
+          PYINSTALLER_RESET_ENVIRONMENT: '1'
+        run: |
+          version=$(sed -n "s/^VERSION = '\([0-9.]*\)'.*/\1/p" dist-template/launcher.pyw)
+          app=build/launcher-app/HarvestMoonBTN-Launcher.app/Contents/MacOS/HarvestMoonBTN-Launcher
+          built=$("$app" --version)
+          if [ "$built" != "$version" ]; then
+            echo "::error::the built launcher says '$built', launcher.pyw says '$version'"; exit 1
+          fi
+          "$app" --selftest
+
+      - run: ditto -c -k --keepParent build/launcher-app/HarvestMoonBTN-Launcher.app HarvestMoonBTN-Launcher-macOS-arm64.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: macos
+          path: HarvestMoonBTN-Launcher-macOS-arm64.zip
+
   release:
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     if: inputs.publish
     runs-on: ubuntu-latest
     steps:
@@ -201,6 +255,7 @@ jobs:
             launchers/HarvestMoonBTN-Launcher-Linux
             launchers/HarvestMoonBTN-v*-Windows-x64.zip
             launchers/HarvestMoonBTN-v*-Linux-x64.tar.gz
+            launchers/HarvestMoonBTN-Launcher-macOS-arm64.zip
 
       - name: Publish
         env:
@@ -212,9 +267,11 @@ jobs:
           notes="${NOTES:-Launcher $VERSION.}"
           notes+=$'\n\n**Windows:** put HarvestMoonBTN-Launcher.exe in a folder and open it; its "Build from my disc" page makes the game from your own disc image.'
           notes+=$'\n**Linux:** put HarvestMoonBTN-Launcher-Linux in a folder, make it executable (chmod +x) and open it. Its build needs a C compiler and the SDL2 development package (e.g. sudo apt install build-essential libsdl2-dev; on Bazzite or other immutable systems, in a toolbox).'
-          notes+=$'\nA launcher already in use updates itself.'
+          notes+=$'\n**macOS (experimental, Apple Silicon):** needs the Xcode command line tools (xcode-select --install) and SDL2 (brew install sdl2). Unzip the .app into an empty folder; it is not notarized, so run xattr -dr com.apple.quarantine on it before opening.'
+          notes+=$'\nA Windows or Linux launcher already in use updates itself.'
           notes+=$'\n\nBuilt by this workflow from '"$GITHUB_SHA"$'. Check a file: gh attestation verify FILE --repo '"$GITHUB_REPOSITORY"
           gh release create "v$VERSION" launchers/HarvestMoonBTN-Launcher.exe launchers/HarvestMoonBTN-Launcher-Linux \
             "launchers/HarvestMoonBTN-v$VERSION-Windows-x64.zip" "launchers/HarvestMoonBTN-v$VERSION-Linux-x64.tar.gz" \
+            launchers/HarvestMoonBTN-Launcher-macOS-arm64.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Launcher v$VERSION" --notes "$notes" $([ "$DRAFT" = true ] && echo --draft)

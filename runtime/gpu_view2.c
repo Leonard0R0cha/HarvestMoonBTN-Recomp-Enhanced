@@ -3,7 +3,11 @@
  * frames, which it gets from the farm's frame run once more with the view on farmer 2 (p2view.c,
  * g_gpu_route in gpu.c). Its public names are renamed so they don't clash with the real GPU; its
  * data gets sections of its own, as in gpu_replay.c. */
+#ifdef __APPLE__
+#pragma clang section bss="__DATA,__b_view2" data="__DATA,__d_view2"
+#else
 #pragma clang section bss=".bss$view2" data=".data$view2"
+#endif
 static char guard_head[64] __attribute__((aligned(64), used));
 static char guard_data_head[64] __attribute__((aligned(64), used)) = { 1 };
 #define GPU_VIEW2 1

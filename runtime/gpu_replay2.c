@@ -4,7 +4,11 @@
 /* The worker writes these variables all the time: they get sections of their own, aligned to and
  * padded with whole cache lines, so they never share a cache line with the emulator's data (one
  * worker's sprite offsets had ended up next to the GTE registers). */
+#ifdef __APPLE__
+#pragma clang section bss="__DATA,__b_rep2" data="__DATA,__d_rep2"
+#else
 #pragma clang section bss=".bss$replay2" data=".data$replay2"
+#endif
 static char guard_head[64] __attribute__((aligned(64), used));
 static char guard_data_head[64] __attribute__((aligned(64), used)) = { 1 };
 #define GPU_REPLAY 1

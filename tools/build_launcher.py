@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Build dist-template/HarvestMoonBTN-Launcher.exe (on Linux: HarvestMoonBTN-Launcher-Linux) from
-dist-template/launcher.pyw (PyInstaller; it builds for the system it runs on).
+"""Build dist-template/HarvestMoonBTN-Launcher.exe (on Linux: HarvestMoonBTN-Launcher-Linux; on macOS:
+build/launcher-app/HarvestMoonBTN-Launcher.app) from dist-template/launcher.pyw (PyInstaller; it builds
+for the system it runs on).
 
 The exe carries the build scripts and the runtime sources (nothing of the game), so its
 "Build from my disc" page can make the game anywhere: give a friend the launcher alone and they
@@ -8,11 +9,12 @@ build from their own disc. Rebuild it after changing launcher.pyw, the runtime o
 
 usage: python tools/build_launcher.py      (needs: pip install pyinstaller)
 """
-import ast, glob, os, re, shutil, subprocess, sys
+import ast, glob, importlib.util, os, re, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TPL = os.path.join(ROOT, 'dist-template')
-NAME = 'HarvestMoonBTN-Launcher' if os.name == 'nt' else 'HarvestMoonBTN-Launcher-Linux'
+IS_MAC = sys.platform == 'darwin'
+NAME = 'HarvestMoonBTN-Launcher' if os.name == 'nt' or IS_MAC else 'HarvestMoonBTN-Launcher-Linux'
 
 
 def script_imports():
@@ -67,12 +69,16 @@ def main():
     hidden = [arg for m in script_imports() for arg in ('--hidden-import', m)]
     os.makedirs(work, exist_ok=True)
     info = ['--version-file', version_file(work)] if os.name == 'nt' else []
-    subprocess.check_call([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed',
-                           '--name', NAME, *hidden, *info,
-                           '--icon', os.path.join(TPL, 'launcher-assets', 'icon.ico'),
-                           '--add-data', src + os.pathsep + 'src', '--distpath', TPL, '--workpath', work,
+    # macOS: a .app is a folder (--onedir), kept out of dist-template; its icon needs Pillow to be converted
+    dist = os.path.join(ROOT, 'build', 'launcher-app') if IS_MAC else TPL
+    icon = ['--icon', os.path.join(TPL, 'launcher-assets', 'icon.png' if IS_MAC else 'icon.ico')]
+    if IS_MAC and not importlib.util.find_spec('PIL'):
+        icon = []
+    subprocess.check_call([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onedir' if IS_MAC else '--onefile',
+                           '--windowed', '--name', NAME, *hidden, *info, *icon,
+                           '--add-data', src + os.pathsep + 'src', '--distpath', dist, '--workpath', work,
                            '--specpath', work, os.path.join(TPL, 'launcher.pyw')])
-    print('built', os.path.join(TPL, NAME + ('.exe' if os.name == 'nt' else '')))
+    print('built', os.path.join(dist, NAME + ('.exe' if os.name == 'nt' else '.app' if IS_MAC else '')))
 
 
 if __name__ == '__main__':

@@ -3,7 +3,11 @@
  * gpu_band1.c .. gpu_band4.c and "Upscaled polygons in bands" in gpu.c). Its public names are
  * renamed so they don't clash with the real GPU; its data gets sections of its own, as in
  * gpu_replay.c. */
+#ifdef __APPLE__
+#pragma clang section bss="__DATA,__b_band1" data="__DATA,__d_band1"
+#else
 #pragma clang section bss=".bss$band1" data=".data$band1"
+#endif
 static char guard_head[64] __attribute__((aligned(64), used));
 static char guard_data_head[64] __attribute__((aligned(64), used)) = { 1 };
 #define GPU_BAND 1

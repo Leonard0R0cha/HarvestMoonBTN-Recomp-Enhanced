@@ -7,6 +7,7 @@ Windows: uses the llvm-mingw toolchain + SDL2 from deps/ (tools/fetch_deps.py do
 Linux:   uses Zig and the SDL2 headers from deps/ when there (fetch_deps.py, as the launcher does),
          else the system C compiler ($CC, default cc; $CXX, default c++) and the SDL2 headers
          (sdl2-config or pkg-config sdl2). SDL2 itself is loaded at runtime.
+macOS:   (experimental) clang from the Xcode command line tools and SDL2 from Homebrew.
 
 usage: compile.py [--release] [--linux] [--clean] [--jobs N]
 """
@@ -16,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEPS = os.path.join(ROOT, 'deps')
 IS_WIN = platform.system() == 'Windows'
+IS_MAC = platform.system() == 'Darwin'
 
 
 def need(path, what, linux=False):
@@ -50,7 +52,7 @@ def build(release=False, linux_cross=False, clean=False, jobs=None):
     os.makedirs(objdir, exist_ok=True)
 
     zig = os.path.join(DEPS, 'zig', 'zig.exe' if IS_WIN else 'zig')
-    use_zig = linux_cross or (not IS_WIN and os.path.exists(zig))
+    use_zig = linux_cross or (not IS_WIN and not IS_MAC and os.path.exists(zig))
     if use_zig:
         # zig: cross-compiling from Windows, or on Linux without a compiler of its own (fetch_deps.py);
         # glibc 2.17 baseline, SDL2 resolved at runtime
@@ -69,6 +71,8 @@ def build(release=False, linux_cross=False, clean=False, jobs=None):
         cc = [cc]
     else:
         cc = os.environ.get('CC', 'cc')
+        if IS_MAC and not (shutil.which('sdl2-config') or shutil.which('pkg-config')):
+            sys.exit('SDL2 not found. Install it with Homebrew (https://brew.sh):  brew install sdl2')
         try:
             sdl_cflags = subprocess.check_output(['sdl2-config', '--cflags'], text=True).split()
             sdl_libs = subprocess.check_output(['sdl2-config', '--libs'], text=True).split()
@@ -186,7 +190,7 @@ def build(release=False, linux_cross=False, clean=False, jobs=None):
         link += ['-mwindows'] if release else ['-mconsole']
         link += ['-lwinmm', '-lws2_32']
     else:
-        link += ['-lm', '-Wl,-z,stacksize=16777216']
+        link += ['-lm', '-Wl,-stack_size,0x1000000' if IS_MAC else '-Wl,-z,stacksize=16777216']
     code, out = sh(link)
     if out.strip():
         print(out.strip())
