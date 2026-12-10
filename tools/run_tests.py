@@ -40,6 +40,48 @@ def sdl_dyn_missing():
     return sorted(f for f in called - loaded if not f[4:].isupper() and f != 'SDL_zero')   # macros
 
 
+def fetch_fallback():
+    """fetch_deps.py tries the next source when one is down or sends the wrong file, and fails cleanly
+    when all do (fake downloads, nothing leaves this PC); '' when it does"""
+    import contextlib, hashlib, io, shutil, tempfile, zipfile
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import fetch_deps as f
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as z:
+        z.writestr('t-1/a.txt', 'a')
+    good = buf.getvalue()
+    tried = []
+
+    def fake(url, path):
+        tried.append(url)
+        if 'dead' in url:
+            raise OSError('mirror down')
+        with open(path, 'wb') as out:
+            out.write(b'wrong' if 'bad' in url else good)
+    saved = f.download, f.DEPS, f.ZIG_LINUX, f.sources, sys.argv
+    dest = tempfile.mkdtemp()
+    try:
+        f.download, sys.argv = fake, ['fetch_deps.py', '--linux', '--dest', dest]
+        dep = dict(name='t', top='t-1', linux=True, url='https://x/t-1.zip', sha256=hashlib.sha256(good).hexdigest())
+        f.DEPS, f.ZIG_LINUX = [dep], dep         # (Windows takes DEPS, Linux and macOS ZIG_LINUX)
+        f.sources = lambda url: ['https://dead/t', 'https://bad/t', url]
+        with contextlib.redirect_stdout(io.StringIO()):
+            f.main()
+            if tried != ['https://dead/t', 'https://bad/t', 'https://x/t-1.zip'] or os.listdir(dest) != ['t']:
+                return 'did not fall back: %s' % tried
+            shutil.rmtree(os.path.join(dest, 't'))
+            f.sources = lambda url: ['https://dead/t', 'https://bad/t']
+            try:
+                f.main()
+                return 'no error when every source failed'
+            except SystemExit:
+                pass
+        return '' if os.listdir(dest) == [] else 'left %s behind' % os.listdir(dest)
+    finally:
+        f.download, f.DEPS, f.ZIG_LINUX, f.sources, sys.argv = saved
+        shutil.rmtree(dest, ignore_errors=True)
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     everything = [f for f in sorted(glob.glob(os.path.join(RT, '*.c')))
@@ -50,6 +92,11 @@ def main():
                             'not in runtime/sdl_dyn.h: ' + ', '.join(missing) if missing else 'every SDL call is loaded'))
     if missing:
         failed.append('sdl_dyn')
+    problem = fetch_fallback()
+    print('%-16s %s  %s' % ('fetch_fallback', 'FAIL' if problem else 'ok  ',
+                            problem or 'a dead or wrong mirror is skipped'))
+    if problem:
+        failed.append('fetch_fallback')
     for name, deps in TESTS.items():
         srcs = [os.path.join(RT, 'tests', name + '.c')]
         srcs += everything if deps is None else [os.path.join(RT, d) for d in deps]
