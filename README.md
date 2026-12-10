@@ -15,7 +15,7 @@
 </div>
 <img width="1920" height="822" alt="1" src="https://github.com/user-attachments/assets/977fdead-5872-4fbe-9a4a-b2d8382c6ca4" />
 
-An unofficial, native **Windows and Linux** version of *Harvest Moon: Back to Nature*
+An unofficial, native **Windows, Linux and MacOS (experimental)** version of *Harvest Moon: Back to Nature*
 (PlayStation, USA, SLUS-01115), made by **static recompilation**: the game's original
 PlayStation program is translated ahead of time into C and compiled into a normal x86-64
 executable. No emulator runs the game, and no PlayStation BIOS is needed.
