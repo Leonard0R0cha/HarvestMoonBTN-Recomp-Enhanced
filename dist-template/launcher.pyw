@@ -9,15 +9,19 @@ import os, re, struct, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, 'frozen', False) else __file__))  # also as Launcher.exe
 IS_MAC = sys.platform == 'darwin'
+APP = None                          # macOS: the .app this launcher runs from (an update replaces it whole)
 if IS_MAC and getattr(sys, 'frozen', False) and '.app/Contents/' in HERE:
-    HERE = os.path.dirname(HERE[:HERE.index('.app/Contents/') + 4])     # the folder the .app is in
+    APP = HERE[:HERE.index('.app/Contents/') + 4]
+    HERE = os.path.dirname(APP)     # the folder the .app is in
 INI = os.path.join(HERE, 'hmbtn.ini')
 EXE = os.path.join(HERE, 'HarvestMoonBTN.exe' if os.name == 'nt' else 'HarvestMoonBTN')
-# the launcher's release: .github/workflows/release.yml publishes it on GitHub as v<VERSION>, with the Windows
-# and the Linux launcher; a launcher finds newer ones there, updates itself and rebuilds the game
+# the launcher's release: .github/workflows/release.yml publishes it on GitHub as v<VERSION>, with the Windows,
+# the Linux and the macOS launcher; a launcher finds newer ones there, updates itself and rebuilds the game
 VERSION = '1.18.2'
 RELEASES = 'https://api.github.com/repos/d4rksp4rt4n/HMBTN-ReFarmed/releases/latest'
-LAUNCHER_EXE = 'HarvestMoonBTN-Launcher.exe' if os.name == 'nt' else 'HarvestMoonBTN-Launcher-Linux'   # its asset
+LAUNCHER_EXE = ('HarvestMoonBTN-Launcher.exe' if os.name == 'nt' else     # its asset (macOS: the .app, zipped)
+                'HarvestMoonBTN-Launcher-macOS-%s.zip' % ('arm64' if os.uname().machine == 'arm64' else 'x64')
+                if IS_MAC else 'HarvestMoonBTN-Launcher-Linux')
 # the redrawn dialogue portraits and title logo (portraits = 1) are not in the code: the launcher downloads
 # them into textures/portraits the first time the option is on, and again for a newer pack. Which pack is
 # portraits.json in the repository (version, url, sha256), so a new one needs no new launcher; this is
@@ -1268,6 +1272,29 @@ def selftest():
     write_cursor(cur, [[(255, 255, 255), None]] * 29, (1, 0))
     assert os.path.getsize(cur) == 22 + 40 + 32 * 32 * 4 + 32 * 4
     os.remove(cur)
+    if IS_MAC:          # the .app update with the real ditto, on a stand-in app (release.yml runs this on a Mac)
+        import shutil
+        global APP, HERE
+        app, here, tmp = APP, HERE, tempfile.mkdtemp()
+        try:
+            def make(folder, text):
+                binary = os.path.join(folder, 'T.app', 'Contents', 'MacOS', os.path.basename(sys.executable))
+                os.makedirs(os.path.dirname(binary))
+                with open(binary, 'w') as f:
+                    f.write(text)
+                return os.path.join(folder, 'T.app')
+            APP, HERE = make(tmp, 'old'), tmp
+            make(os.path.join(tmp, 'src'), 'new')
+            subprocess.check_call(['ditto', '-c', '-k', '--keepParent', os.path.join(tmp, 'src', 'T.app'),
+                                   os.path.join(tmp, 'T.zip')])
+            with open(os.path.join(tmp, 'T.zip'), 'rb') as f:
+                self_update_app(f.read())
+            with open(os.path.join(APP, 'Contents', 'MacOS', os.path.basename(sys.executable))) as f:
+                assert f.read() == 'new'
+            assert os.path.isdir(APP + '.old')
+        finally:
+            APP, HERE = app, here
+            shutil.rmtree(tmp, ignore_errors=True)
     print('selftest ok')
 
 
@@ -1390,6 +1417,8 @@ def self_update(url, sha):
         data = r.read()
     if sha and hashlib.sha256(data).hexdigest() != sha:
         raise OSError('the download is damaged (checksum)')
+    if IS_MAC:
+        return self_update_app(data)
     with open(me + '.new', 'wb') as f:
         f.write(data)
     os.chmod(me + '.new', 0o755)           # Linux: runnable
@@ -1397,6 +1426,35 @@ def self_update(url, sha):
         os.remove(me + '.old')
     os.replace(me, me + '.old')
     os.replace(me + '.new', me)
+
+
+def self_update_app(data):
+    """macOS: put the new .app (in the zip data) in place of this one; the old one is kept as <name>.app.old
+    until the next start. ditto unpacks the bundle as it was made (its links, modes and signature, which
+    Python's zipfile loses), and nothing downloaded here gets the quarantine mark, so it opens as it is.
+    ponytail: after the swap a module this launcher imports late would come from the new .app; it restarts
+    right after (update()), importing nothing new. Move the swap into the new launcher if that ever changes"""
+    import shutil, tempfile
+    if not APP:
+        raise OSError('not running from a .app')
+    tmp = tempfile.mkdtemp(dir=HERE)            # beside the .app: same disk, so the swap is a rename
+    try:
+        zipped = os.path.join(tmp, 'update.zip')
+        with open(zipped, 'wb') as f:
+            f.write(data)
+        subprocess.check_call(['ditto', '-x', '-k', zipped, tmp])
+        new = os.path.join(tmp, os.path.basename(APP))
+        if not os.path.isfile(os.path.join(new, 'Contents', 'MacOS', os.path.basename(sys.executable))):
+            raise OSError('%s is not in the download' % os.path.basename(APP))
+        shutil.rmtree(APP + '.old', ignore_errors=True)
+        os.rename(APP, APP + '.old')
+        try:
+            os.rename(new, APP)
+        except OSError:
+            os.rename(APP + '.old', APP)
+            raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def copy_sources():
@@ -1627,7 +1685,10 @@ def main():
     rebuild = '--after-update' in sys.argv and bool(SRC) and os.path.exists(EXE)
     first = sys.argv[sys.argv.index('--page') + 1] if '--page' in sys.argv[:-1] else \
         'build' if SRC and (rebuild or not os.path.exists(EXE)) else 'start'
-    if getattr(sys, 'frozen', False):
+    if APP:
+        import shutil
+        shutil.rmtree(APP + '.old', ignore_errors=True)     # left by the last update
+    elif getattr(sys, 'frozen', False):
         try:
             os.remove(sys.executable + '.old')      # left by the last update
         except OSError:
@@ -2851,8 +2912,8 @@ def main():
     build()
     if rebuild:
         start_build()
-    elif getattr(sys, 'frozen', False) and not IS_MAC and not live and os.environ.get('RECOMPLAUNCHER') != '1':
-        check_updates()     # only an exe can replace itself (not a .app yet); RecompLauncher brings its own
+    elif getattr(sys, 'frozen', False) and (APP or not IS_MAC) and not live and os.environ.get('RECOMPLAUNCHER') != '1':
+        check_updates()     # only an exe or a .app can replace itself; RecompLauncher brings its own
     check_portraits()
     root.mainloop()
 
