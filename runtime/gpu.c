@@ -4062,14 +4062,14 @@ static void cmd_rect(const uint32_t *p)
             const float extra = (float)rep->w / (float)(w * hd_scale());
             int rad;
 
-            /* Milder shrink for high-res font/UI textures (typical native size ≤ 16).
-             * At high internal scale the original formula is still used. */
+            /* Small rectangles (letters, icons: 16 or less) hardly thinner: their HD copies are seldom
+             * shown (only HD_MAX kept, and each letter's box overlaps the one before), so the thinned
+             * copy is what shows, thin and jagged. Bigger ones (portraits, shown whole over the text
+             * box) by half an upscaled pixel and one more: none of the blocky edge shows around them. */
             if (w <= 16 && h <= 16)
-                rad = (extra > 4.0f) ? 1 : 0;          /* almost no thinning for fonts */
+                rad = (extra > 4.0f) ? 1 : 0;
             else
-                rad = (int)ceilf(0.25f * extra);       /* was 0.5f * extra + 1 */
-
-            if (rad < 0) rad = 0;
+                rad = (int)ceilf(0.5f * extra) + 1;
 
             HD_ADD(rep, x, y, w, h, t ? t : &hud_untagged, sx);
 
