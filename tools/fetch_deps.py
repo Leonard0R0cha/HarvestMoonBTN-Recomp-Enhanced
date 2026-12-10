@@ -7,8 +7,9 @@
   deps/zig            Zig (used as a Linux cross C compiler)
   deps/SDL2-src       SDL2 headers
 
-Every download is checked against a pinned SHA-256. What is there already is kept: a folder is fetched
-again only when its pinned archive changes (deps/<name>/.sha256 says which it came from).
+Every download is checked against a pinned SHA-256 (Zig comes from its community mirrors, ziglang.org
+last). What is there already is kept: a folder is fetched again only when its pinned archive changes
+(deps/<name>/.sha256 says which it came from).
 Linux hosts: Zig for Linux and the SDL2 headers (deps/zig, deps/SDL2-src; compile.py then uses Zig),
 for a PC without a C compiler (the launcher's Build page). With a C/C++ compiler and the SDL2
 development package installed this isn't needed.
@@ -43,8 +44,26 @@ ZIG_LINUX = dict(name='zig', top='zig-x86_64-linux-0.17.0', linux=True,
                  sha256='1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026')
 
 
+def sources(url):
+    """where to download url from: for Zig, its community mirrors in a random order first and ziglang.org
+    last, as https://ziglang.org/download/community-mirrors/ asks (ziglang.org itself is slow and has no
+    uptime promise). The page asks to check each file's minisign signature; the SHA-256 pinned here (of
+    ziglang.org's own file) is checked instead, which a mirror can't pass with anything else"""
+    if not url.startswith('https://ziglang.org/download/'):
+        return [url]
+    import random
+    try:
+        with urllib.request.urlopen('https://ziglang.org/download/community-mirrors.txt', timeout=15) as r:
+            mirrors = [m.strip().rstrip('/') for m in r.read().decode().splitlines() if m.startswith('https://')]
+    except Exception:
+        mirrors = []                            # no list: only ziglang.org
+    random.shuffle(mirrors)
+    name = url.rsplit('/', 1)[1]
+    return ['%s/%s?source=hmbtn-refarmed' % (m, name) for m in mirrors[:6]] + [url]
+
+
 def download(url, path):
-    with urllib.request.urlopen(url) as r, open(path, 'wb') as f:
+    with urllib.request.urlopen(url, timeout=30) as r, open(path, 'wb') as f:
         total = int(r.headers.get('Content-Length') or 0)
         done = 0
         while True:
@@ -198,12 +217,22 @@ def main():
             print('%-14s a new version is pinned' % d['name'])
             shutil.rmtree(out)
         archive = os.path.join(dest, os.path.basename(d['url']))
-        print('%-14s downloading %s' % (d['name'], d['url']))
-        download(d['url'], archive)
-        got = sha256(archive)
-        if got != d['sha256']:
-            os.remove(archive)
-            raise SystemExit('checksum mismatch for %s\n  expected %s\n  got      %s' % (d['url'], d['sha256'], got))
+        for url in sources(d['url']):           # the next one if a mirror is down, slow to answer or wrong
+            print('%-14s downloading %s' % (d['name'], url), flush=True)
+            try:
+                download(url, archive)
+                got = sha256(archive)
+                if got == d['sha256']:
+                    break
+                problem = 'checksum mismatch: expected %s, got %s' % (d['sha256'], got)
+            except Exception as e:
+                print()                         # (after the progress line)
+                problem = str(e)
+            if os.path.exists(archive):
+                os.remove(archive)
+            print('%-14s %s' % ('', problem), flush=True)
+        else:
+            raise SystemExit('could not download %s (%s)' % (os.path.basename(d['url']), problem))
         tmp = os.path.join(dest, '.extract-' + d['name'])
         shutil.rmtree(tmp, ignore_errors=True)
         print('%-14s extracting' % d['name'])
