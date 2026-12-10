@@ -217,7 +217,8 @@ Experimental. The Vulkan renderer has no macOS support, so keep `renderer = cpu`
 tools and SDL2 ([Homebrew](https://brew.sh): `brew install sdl2`), unzip
 `HarvestMoonBTN-Launcher-macOS-arm64.zip` into an empty folder and run
 `xattr -dr com.apple.quarantine HarvestMoonBTN-Launcher.app` there (the app is not notarized), then
-open it and use **Build from my disc**. It does not update itself yet.
+open it and use **Build from my disc**. Like the others, it updates itself (also experimental: no
+update has been tried on a Mac yet).
 
 **From the source:** Python 3.8+, the Xcode command line tools and SDL2:
 
