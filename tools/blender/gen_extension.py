@@ -164,7 +164,53 @@ def drop_covered(faces):
     return keep
 
 
-def build(faces, reach, budget, log=print):
+def unify_grass(strips, folder, hash_hex, log=print):
+    """grass made of another tile than the usual one (the game blends patches of it into the ground) looks like a
+    stray patch when it is carried outward: a strip whose texels are green but not of the commonest texture takes
+    the texture and UVs of the nearest common green strip facing the same way"""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    count = defaultdict(int)
+    for s in strips:
+        count[(s["tsb"] & 0x1FF, s["cba"])] += 1
+    common = 6                     # a texture of at least this many edge strips is the usual ground
+    imgs = {}
+
+    def green(s):
+        key = (s["tsb"] & 0x1FF, s["cba"])
+        if key not in imgs:
+            path = os.path.join(folder, "%s_t%03x_c%04x.png" % (hash_hex, key[0], key[1]))
+            imgs[key] = Image.open(path).convert("RGB") if os.path.exists(path) else None
+        im = imgs[key]
+        if im is None:
+            return False
+        us = [s[k][0] for k in ("uva", "uvb", "uvia", "uvib")]; vs = [s[k][1] for k in ("uva", "uvb", "uvia", "uvib")]
+        box = im.crop((min(us), min(vs), max(us) + 1, max(vs) + 1))
+        px = list(box.getdata())
+        r, g, b = (sum(c[i] for c in px) / len(px) for i in range(3))
+        return g > r + 10 and g > b + 25
+
+    def mid(s):
+        return ((s["a"][0] + s["b"][0]) / 2, (s["a"][2] + s["b"][2]) / 2)
+
+    key_of = lambda s: (s["tsb"] & 0x1FF, s["cba"])
+    good = [s for s in strips if count[key_of(s)] >= common and green(s)]
+    n = 0
+    for s in strips:
+        if count[key_of(s)] >= common or not green(s):
+            continue
+        m = mid(s)
+        near = min((g for g in good if dot(g["n"], s["n"]) > 0.5), key=lambda g: (mid(g)[0] - m[0]) ** 2 + (mid(g)[1] - m[1]) ** 2, default=None)
+        if near:
+            for k in ("tsb", "cba", "uva", "uvb", "uvia", "uvib", "rgba", "rgbb", "rgbia", "rgbib", "hdr"):
+                s[k] = near[k]
+            n += 1
+    log("grass strips unified: %d" % n)
+
+
+def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
     verts, vkey = [], {}
 
     def vid(p):
@@ -231,6 +277,8 @@ def build(faces, reach, budget, log=print):
                        "w": min(max(depth, W_MIN), W_MAX), "fade": 1.0})
         n_out += 1
     log("outer edges: %d" % n_out)
+    if folder:
+        unify_grass(strips, folder, hash_hex)
 
     out_faces = []
     covered = 0
@@ -309,7 +357,7 @@ def main():
     d, V, faces = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
-    verts, out = build(ground, a.reach, a.budget)
+    verts, out = build(ground, a.reach, a.budget, folder=os.path.dirname(os.path.abspath(a.json)), hash_hex=d["hash"])
     os.makedirs(os.path.dirname(os.path.abspath(a.hmx)), exist_ok=True)
     open(a.hmx, "wb").write(hm.pack_hmx(int(d["hash"], 16), verts, out))
     print("wrote %d polygons, %d vertices to %s" % (len(out), len(verts), a.hmx))
