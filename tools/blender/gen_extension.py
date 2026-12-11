@@ -27,7 +27,8 @@ BUCKET = 400
 SLOPE_MAX = 0.3        # |dy / dxz| the height may go on at
 MITER_MAX = 1.8
 W_MIN, W_MAX = 160, 800
-GROW = 1.2
+GROW = 1.3
+KEEP_RINGS = 4         # the first rings keep the source face's width: the texture keeps its scale where it is seen close
 SMOOTH = 2
 
 
@@ -260,7 +261,7 @@ def build(faces, reach, budget, log=print):
             mida = ((a[0] + b[0]) / 2 - (a2[0] + b2[0]) / 2, (a[2] + b[2]) / 2 - (a2[2] + b2[2]) / 2)
             if dot(n, mida) > 0:
                 n = (-n[0], -n[1])
-            w = min(max(s["w"] * GROW, W_MIN), W_MAX)
+            w = min(max(s["w"] * (GROW if ring > KEEP_RINGS else 1.0), W_MIN), W_MAX)
             nxt.append({"a": a2, "b": b2, "ina": a, "inb": b, "uva": s["uvia"], "uvb": s["uvib"], "uvia": s["uva"], "uvib": s["uvb"],
                         "rgba": s["rgbia"], "rgbb": s["rgbib"], "rgbia": s["rgba"], "rgbib": s["rgbb"],                         "tsb": s["tsb"], "cba": s["cba"], "hdr": s["hdr"], "n": n, "orient": s["orient"], "w": w, "fade": s["fade"] * 0.6})
         covered += sum(s["w"] for s in strips) / len(strips)
