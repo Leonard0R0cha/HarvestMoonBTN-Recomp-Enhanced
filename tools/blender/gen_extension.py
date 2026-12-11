@@ -452,10 +452,15 @@ def fences(steep, verts, out, edges0, log=print):
         # ... and a whole number of the texture's periods (the panels often alternate: post, other post, ...)
         if not panels:
             continue        # only posts or short bits: nothing to repeat
-        sig = [tuple(f["uv"]) for f in panels]
-        per = next((m for m in range(1, len(sig) + 1) if all(sig[i] == sig[i + m] for i in range(len(sig) - m))), len(sig))
-        m = len(sig) // per * per       # whole periods; the copy starts one panel short of that: the texture's post
-        run = far(panels[max(m - 2, 0)])  # at a panel's edge would stand twice where the original ends
+        # the texture's u range, not its direction: faces are often turned about
+        sig = [tuple(sorted({u for u, _ in f["uv"]})) for f in panels]
+        def run_of(m):      # how many panels, from the edge in, follow the pattern of period m
+            return next((i for i in range(m, len(sig)) if sig[i] != sig[i - m]), len(sig))
+        per = next((m for m in range(1, len(sig) + 1) if run_of(m) >= min(len(sig), 2 * m)), len(sig))
+        panels = panels[:run_of(per)]
+        # one period moved out by its own length is the one that follows the edge's (several would only be more of the same;
+        # a fence that does not repeat is moved out whole)
+        run = far(panels[per - 1])
         # the fence's end piece (a panel of another width) is not part of the pattern: carried to the edge, it would
         # stand there as a board of the wrong size. The stretch ends with the last panel of the pattern.
         pat = {tuple(sorted({u for u, _ in f["uv"]})) for f in panels[:2]}
