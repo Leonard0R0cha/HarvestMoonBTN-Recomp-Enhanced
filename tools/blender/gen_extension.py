@@ -38,6 +38,22 @@ def norm(a):
     return (a[0] / n, a[1] / n) if n > 1e-9 else (0.0, 0.0)
 
 
+def fix_uvs(uv):
+    """game order uv list: a triangle of the quad whose UVs are in a line draws nothing (the game's rasteriser can't
+    interpolate it): move its last corner's UV a little until it has an area"""
+    uv = [list(u) for u in uv]
+    tris = [(0, 1, 2)] if len(uv) == 3 else [(0, 1, 2), (1, 2, 3)]
+    for t in tris:
+        for tries in range(8):
+            a, b, c = (uv[i] for i in t)
+            if abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) >= 40:
+                break
+            k = t[1] if uv[t[0]] == uv[t[1]] else t[2]       # two equal corners: no third one helps
+            uv[k][0] = max(0, min(255, uv[k][0] + (8 if tries % 2 == 0 else -16)))
+            uv[k][1] = max(0, min(255, uv[k][1] + (8 if tries % 2 == 1 else -8)))
+    return [tuple(u) for u in uv]
+
+
 def area2(pts):
     return sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
 
@@ -230,11 +246,13 @@ def build(faces, reach, budget, log=print):
             corner = [(a, s["uva"], s["rgba"]), (b, s["uvb"], s["rgbb"]), (b2, s["uvib"], s["rgbib"]), (a2, s["uvia"], s["rgbia"])]
             if area2([(c[0][0], c[0][2]) for c in corner]) * s["orient"] < 0:
                 corner = corner[::-1]
-            order = [0, 1, 3, 2] if len(corner) == 4 else [0, 1, 2]
-            mode = (0x3D if len(corner) == 4 else 0x35) << 24 | (1 << 16) | (s["hdr"] & 0xFFFF)
-            mode |= (s["hdr"] >> 24 & 2) << 24
-            out_faces.append({"hdr": mode, "v": [vid(corner[k][0]) for k in order], "uv": [corner[k][1] for k in order],
-                              "rgb": [corner[k][2] for k in order], "tsb": s["tsb"], "cba": s["cba"], "ring": ring})
+            # two triangles, not a quad: the game draws a warped quad's second triangle wrongly now and then (a hole)
+            for tri in ((0, 1, 2), (0, 2, 3)):
+                cs = [corner[k] for k in tri]
+                mode = 0x35 << 24 | (1 << 16) | (s["hdr"] & 0xFFFF)
+                mode |= (s["hdr"] >> 24 & 2) << 24
+                out_faces.append({"hdr": mode, "v": [vid(c[0]) for c in cs], "uv": fix_uvs([c[1] for c in cs]),
+                                  "rgb": [c[2] for c in cs], "tsb": s["tsb"], "cba": s["cba"], "ring": ring})
             e = (b2[0] - a2[0], b2[2] - a2[2])
             if math.hypot(*e) < 8:
                 continue
@@ -256,7 +274,7 @@ def main():
     ap.add_argument("json")
     ap.add_argument("hmx")
     ap.add_argument("--reach", type=int, default=7000)
-    ap.add_argument("--budget", type=int, default=1500)
+    ap.add_argument("--budget", type=int, default=4000)
     ap.add_argument("--preview")
     a = ap.parse_args()
     d, V, faces = load(a.json)
@@ -283,7 +301,7 @@ def preview(path, d, ground, verts, out):
     for f in out:
         pts = [verts[i] for i in f["v"]]
         loop = [pts[k] for k in ([0, 1, 3, 2] if len(pts) == 4 else [0, 1, 2])]
-        dr.polygon([P(p) for p in loop], fill=cols[(f["ring"] - 1) % 6], outline=(0, 0, 0))
+        dr.polygon([P(p) for p in loop], fill=cols[(f["ring"] - 1) % 6])
     img.save(path)
 
 
