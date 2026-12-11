@@ -456,6 +456,12 @@ def fences(steep, verts, out, edges0, log=print):
         per = next((m for m in range(1, len(sig) + 1) if all(sig[i] == sig[i + m] for i in range(len(sig) - m))), len(sig))
         m = len(sig) // per * per       # whole periods; the copy starts one panel short of that: the texture's post
         run = far(panels[max(m - 2, 0)])  # at a panel's edge would stand twice where the original ends
+        # the fence's end piece (a panel of another width) is not part of the pattern: carried to the edge, it would
+        # stand there as a board of the wrong size. The stretch ends with the last panel of the pattern.
+        pat = {tuple(sorted({u for u, _ in f["uv"]})) for f in panels[:2]}
+        odd = next((i for i, f in enumerate(panels) if tuple(sorted({u for u, _ in f["uv"]})) not in pat), None)
+        if odd and odd >= len(panels) - 2:      # only at the far end: a wall of many textures is not a fence with an end piece
+            run = min(run, far(panels[odd - 1]))
         group = [f for f in group if far(f) <= run + 1 and (span(f) >= 200 or -dot((f["c"][0] - c[0], f["c"][1] - c[1]), n) < run)]
         log("fence at (%d, %d) outward (%.2f, %.2f): %d faces over %d units" % (c[0], c[1], n[0], n[1], len(group), reach))
         h0 = he.at(c[0] + n[0] * 20, c[1] + n[1] * 20)   # the extension's ground at the edge: the fence rises or falls with it from there
