@@ -117,7 +117,7 @@ class Grid:
 def load(path):
     d = json.load(open(path))
     V = [tuple(v) for v in d["vertices"]]
-    faces = []
+    faces, steep = [], []
     for p in d["polys"]:
         if "uv" not in p:
             continue
@@ -129,14 +129,14 @@ def load(path):
         u = (b[0] - a[0], b[1] - a[1], b[2] - a[2]); w = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
         n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
         nl = math.sqrt(sum(x * x for x in n))
-        if nl < 1 or abs(n[1]) / nl < 0.7:
+        if nl < 1:
             continue
         rgb = [tuple(c) for c in p["rgb"]]
         if len(rgb) < len(pts):
             rgb = rgb * len(pts)
-        faces.append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
+        (steep if abs(n[1]) / nl < 0.7 else faces).append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
                       "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop})
-    return d, V, faces
+    return d, V, faces, steep
 
 
 def drop_covered(faces):
@@ -280,6 +280,7 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
     if folder:
         unify_grass(strips, folder, hash_hex)
 
+    edges0 = [(s["a"], s["b"], s["n"]) for s in strips]
     out_faces = []
     covered = 0
     ring = 0
@@ -343,7 +344,110 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
         covered += sum(s["w"] for s in strips) / len(strips)
         log("ring %d: %d strips, %d total, reach about %d" % (ring, len(strips), len(out_faces), covered))
         strips = nxt
-    return verts, out_faces
+    return verts, out_faces, edges0
+
+
+FENCE_H = 450          # steep faces at most this tall (a fence, a low wall, a hedge) may go on; a house or a cliff not
+FENCE_NEAR = 150       # ... when they come this near the ground's outer edge
+FENCE_TUBE = 130       # a fence's faces: this near its axis (the posts, rails and panels of one fence)
+FENCE_REACH = 5500
+FENCE_GAP = 500        # ... and so far along it, until there is a gap this wide
+
+
+class Heights:
+    """triangles (xyz) in buckets: the y at an (x, z), or None"""
+    def __init__(self):
+        self.b = defaultdict(list)
+
+    def add(self, t):
+        xs = [p[0] for p in t]; zs = [p[2] for p in t]
+        for i in range(int(min(xs)) // BUCKET, int(max(xs)) // BUCKET + 1):
+            for j in range(int(min(zs)) // BUCKET, int(max(zs)) // BUCKET + 1):
+                self.b[(i, j)].append(t)
+
+    def at(self, x, z):
+        for (a, b, c) in self.b.get((int(x // BUCKET), int(z // BUCKET)), ()):
+            det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2])
+            if det == 0:
+                continue
+            u = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / det
+            v = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det
+            if u >= -0.01 and v >= -0.01 and u + v <= 1.01:
+                return u * a[1] + v * b[1] + (1 - u - v) * c[1]
+        return None
+
+
+def seg_dist(p, a, b):
+    ex, ez = b[0] - a[0], b[2] - a[2]
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * ex + (p[2] - a[2]) * ez) / (ex * ex + ez * ez or 1)))
+    return math.hypot(p[0] - a[0] - t * ex, p[2] - a[2] - t * ez)
+
+
+def fences(steep, verts, out, edges0, log=print):
+    """Fences, walls and hedges that run into the ground's outer edge go on past it: the stretch inside, repeated
+    outward end to end (shifted by its own length, so the panels and posts keep their pattern and spacing, and
+    the faces their sides), with the height of the extension's ground. Houses, lamp posts and trees do not touch the edge, or
+    are not low: they are left. Returns [(corners xyz, source face)]."""
+    he = Heights()
+    for f in out:
+        he.add(tuple(verts[i] for i in f["v"]))
+    cand = []
+    for f in steep:
+        ys = [p[1] for p in f["pts"]]
+        if max(ys) - min(ys) > FENCE_H:
+            continue
+        f["c"] = (sum(p[0] for p in f["pts"]) / len(f["pts"]), sum(p[2] for p in f["pts"]) / len(f["pts"]))
+        cand.append(f)
+    axes = []                                      # (crossing point c, outward n)
+    for a, b, n in edges0:
+        for f in cand:
+            if not any(seg_dist(p, a, b) <= FENCE_NEAR for p in f["pts"]):
+                continue
+            far = max(((p, q) for p in f["pts"] for q in f["pts"]), key=lambda pq: (pq[0][0] - pq[1][0]) ** 2 + (pq[0][2] - pq[1][2]) ** 2)
+            d = norm((far[0][0] - far[1][0], far[0][2] - far[1][2]))
+            if abs(dot(d, n)) < 0.8:               # a panel along the fence (not a post's end)
+                continue
+            mid = ((a[0] + b[0]) / 2, (a[2] + b[2]) / 2)
+            s0 = dot((mid[0] - f["c"][0], mid[1] - f["c"][1]), n)
+            c = (f["c"][0] + n[0] * s0, f["c"][1] + n[1] * s0)
+            if all(math.hypot(c[0] - q[0][0], c[1] - q[0][1]) > 120 for q in axes):
+                axes.append((c, n))
+    made = []
+    for c, n in axes:
+        t = (-n[1], n[0])
+        tube = sorted(((dot((c[0] - f["c"][0], c[1] - f["c"][1]), n), f) for f in cand
+                       if abs(dot((f["c"][0] - c[0], f["c"][1] - c[1]), t)) <= FENCE_TUBE), key=lambda sf: sf[0])
+        tube = [sf for sf in tube if sf[0] >= 0]
+        reach = 0.0
+        for sd, f in tube:
+            if sd - reach > FENCE_GAP or sd > FENCE_REACH:
+                break
+            reach = sd
+        group = [f for sd, f in tube if sd <= reach]
+        def far(f):      # how far in a face reaches
+            return max(-dot((p[0] - c[0], p[2] - c[1]), n) for p in f["pts"])
+        def span(f):
+            a = [dot((p[0] - c[0], p[2] - c[1]), n) for p in f["pts"]]
+            return max(a) - min(a)
+        # the stretch is as long as its panels go (a post at its far end is the next stretch's first)
+        panels = sorted((f for f in group if span(f) >= 200), key=far)
+        # ... and a whole number of the texture's periods (the panels often alternate: post, other post, ...)
+        sig = [tuple(f["uv"]) for f in panels]
+        per = next((m for m in range(1, len(sig) + 1) if all(sig[i] == sig[i + m] for i in range(len(sig) - m))), len(sig))
+        m = len(sig) // per * per       # whole periods; the copy starts one panel short of that: the texture's post
+        run = far(panels[max(m - 2, 0)])  # at a panel's edge would stand twice where the original ends
+        group = [f for f in group if far(f) <= run + 1 and (span(f) >= 200 or -dot((f["c"][0] - c[0], f["c"][1] - c[1]), n) < run)]
+        log("fence at (%d, %d) outward (%.2f, %.2f): %d faces over %d units" % (c[0], c[1], n[0], n[1], len(group), reach))
+        h0 = he.at(c[0] + n[0] * 20, c[1] + n[1] * 20)   # the extension's ground at the edge: the fence rises or falls with it from there
+        for rep in range(1, int(FENCE_REACH // max(run, 1)) + 1):
+            for f in group:
+                pts = []
+                for p in f["pts"]:
+                    q = (p[0] + n[0] * run * rep, p[2] + n[1] * run * rep)
+                    h1 = he.at(q[0], q[1])
+                    pts.append((round(q[0]), round(p[1] + (h1 - h0)) if h0 is not None and h1 is not None else p[1], round(q[1])))
+                made.append((pts, f))
+    return made
 
 
 def main():
@@ -353,14 +457,15 @@ def main():
     ap.add_argument("--reach", type=int, default=7000)
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
+    ap.add_argument("--no-fences", action="store_true", help="do not carry fences, walls and hedges at the edge outward")
     ap.add_argument("--copy", action="append", default=[], metavar="POLY:DX:DZ",
                     help="also a copy of the original polygon number POLY (its index in the json) moved by DX, DZ: fills a hole the "
                          "original has (under a bridge, seen only from some angles); e.g. --copy 474:-800:0")
     a = ap.parse_args()
-    d, V, faces = load(a.json)
+    d, V, faces, steep = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
-    verts, out = build(ground, a.reach, a.budget, folder=os.path.dirname(os.path.abspath(a.json)), hash_hex=d["hash"])
+    verts, out, edges0 = build(ground, a.reach, a.budget, folder=os.path.dirname(os.path.abspath(a.json)), hash_hex=d["hash"])
     vkey = {v: i for i, v in enumerate(verts)}
     for spec in a.copy:
         n, dx, dz = (int(x) for x in spec.split(":"))
@@ -374,6 +479,16 @@ def main():
                 vkey.setdefault(pts[c], len(verts)) == len(verts) and verts.append(pts[c])
             out.append({"hdr": 0x35 << 24 | (1 << 16) | (q["lo"] if "lo" in q else 0) | (q["mode"] & 2) << 24, "v": [vkey[pts[c]] for c in cs],
                         "uv": [tuple(q["uv"][c]) for c in cs], "rgb": [rgb[c] for c in cs], "tsb": q["tsb"], "cba": q["cba"], "ring": 0})
+    if not a.no_fences:
+        for pts, f in fences(steep, verts, out, edges0):
+            loop = f["loop"]
+            lp = [pts[k] for k in loop]; luv = [f["uv"][k] for k in loop]; lrgb = [f["rgb"][k] for k in loop]
+            hdr = 0x35 << 24 | (1 << 16) | (f["hdr"] & 0xFFFF) | (f["hdr"] >> 24 & 2) << 24
+            for tri in ((0, 1, 2), (0, 2, 3)) if len(lp) == 4 else ((0, 1, 2),):
+                for k in tri:
+                    vkey.setdefault(lp[k], len(verts)) == len(verts) and verts.append(lp[k])
+                out.append({"hdr": hdr, "v": [vkey[lp[k]] for k in tri], "uv": [luv[k] for k in tri], "rgb": [lrgb[k] for k in tri],
+                            "tsb": f["tsb"], "cba": f["cba"], "ring": 0})
     os.makedirs(os.path.dirname(os.path.abspath(a.hmx)), exist_ok=True)
     open(a.hmx, "wb").write(hm.pack_hmx(int(d["hash"], 16), verts, out))
     print("wrote %d polygons, %d vertices to %s" % (len(out), len(verts), a.hmx))
