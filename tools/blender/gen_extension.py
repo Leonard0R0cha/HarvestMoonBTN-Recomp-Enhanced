@@ -200,7 +200,7 @@ def unify_grass(strips, folder, hash_hex, log=print):
     good = [s for s in strips if count[key_of(s)] >= common and green(s)]
     n = 0
     for s in strips:
-        if count[key_of(s)] >= common:
+        if count[key_of(s)] >= common or not green(s):
             continue
         m = mid(s)
         near = min((g for g in good if dot(g["n"], s["n"]) > 0.5), key=lambda g: (mid(g)[0] - m[0]) ** 2 + (mid(g)[1] - m[1]) ** 2, default=None)
