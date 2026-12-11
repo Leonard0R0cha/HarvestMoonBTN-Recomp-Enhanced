@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Builds an area's extension (.hmx) from its EF_EXPORT json: rings of strips carried outward from the ground's
+real outer edge, each strip sharing its inner edge's vertices exactly (no seams), with the source face's texture
+page, CLUT, colours and mirrored UVs, so roads and banks go on. Needs no Blender (tools/blender/hmbtn_area.py has
+the file format), and the result can be imported by hand-editing too: it is only a starting point.
+
+  python tools/blender/gen_extension.py <folder>/<hash>.json <game folder>/textures/maps/<hash>.hmx [--preview p.png]
+      [--reach 7000] [--budget 1500]
+
+How: the ground (faces at most 45 degrees steep, nothing lower under their middle) is rasterised into a bucket grid;
+an edge used by one ground face is an outer edge when a ray from its middle, outward, leaves the area's box without
+meeting ground (holes: houses, ponds, are not). Per ring each outer-edge vertex moves outward along the mean of
+its edges' normals (mitred, clamped), by the width the strip has (the source face's depth the first ring, then
+growing), so neighbouring strips share their outer vertices and corners close by themselves. The height goes on with
+the slope across the edge (clamped, fading ring by ring). The next ring is built on the strips' outer edges."""
+import argparse
+import json
+import math
+import os
+import sys
+from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hmbtn_area as hm  # noqa: E402
+
+BUCKET = 400
+SLOPE_MAX = 0.3        # |dy / dxz| the height may go on at
+MITER_MAX = 1.8
+W_MIN, W_MAX = 160, 1600
+GROW = 1.5
+SMOOTH = 2
+
+
+def sub(a, b): return (a[0] - b[0], a[1] - b[1])
+def dot(a, b): return a[0] * b[0] + a[1] * b[1]
+def norm(a):
+    n = math.hypot(a[0], a[1])
+    return (a[0] / n, a[1] / n) if n > 1e-9 else (0.0, 0.0)
+
+
+def area2(pts):
+    return sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts)))
+
+
+def point_in(pt, poly):
+    x, y = pt
+    inside = False
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % len(poly)]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+class Grid:
+    """polygons (lists of xz points) in buckets, for 'is this point on ground'"""
+    def __init__(self):
+        self.b = defaultdict(list)
+
+    def add(self, poly):
+        xs = [p[0] for p in poly]; zs = [p[1] for p in poly]
+        for i in range(int(min(xs)) // BUCKET, int(max(xs)) // BUCKET + 1):
+            for j in range(int(min(zs)) // BUCKET, int(max(zs)) // BUCKET + 1):
+                self.b[(i, j)].append(poly)
+
+    def hit(self, pt):
+        for poly in self.b.get((int(pt[0] // BUCKET), int(pt[1] // BUCKET)), ()):
+            if point_in(pt, poly):
+                return True
+        return False
+
+
+def load(path):
+    d = json.load(open(path))
+    V = [tuple(v) for v in d["vertices"]]
+    faces = []
+    for p in d["polys"]:
+        if "uv" not in p:
+            continue
+        pts = [V[i] for i in p["v"]]
+        loop = [0, 1, 3, 2] if len(pts) == 4 else [0, 1, 2]
+        l3 = [pts[k] for k in loop]
+        # normal of the loop (first three corners): steepness
+        a, b, c = l3[0], l3[1], l3[2]
+        u = (b[0] - a[0], b[1] - a[1], b[2] - a[2]); w = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        nl = math.sqrt(sum(x * x for x in n))
+        if nl < 1 or abs(n[1]) / nl < 0.7:
+            continue
+        rgb = [tuple(c) for c in p["rgb"]]
+        if len(rgb) < len(pts):
+            rgb = rgb * len(pts)
+        faces.append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
+                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop})
+    return d, V, faces
+
+
+def drop_covered(faces):
+    """ground only: not a roof or ledge with ground lower (larger y) under its middle"""
+    g = defaultdict(list)
+    for i, f in enumerate(faces):
+        xs = [p[0] for p in f["pts"]]; zs = [p[2] for p in f["pts"]]
+        for a in range(min(xs) // BUCKET, max(xs) // BUCKET + 1):
+            for b in range(min(zs) // BUCKET, max(zs) // BUCKET + 1):
+                g[(a, b)].append(i)
+    keep = []
+    for i, f in enumerate(faces):
+        cx = sum(p[0] for p in f["pts"]) / len(f["pts"]); cz = sum(p[2] for p in f["pts"]) / len(f["pts"])
+        ymax = max(p[1] for p in f["pts"])
+        covered = False
+        for j in g[(int(cx // BUCKET), int(cz // BUCKET))]:
+            if j == i:
+                continue
+            o = faces[j]
+            if min(p[1] for p in o["pts"]) > ymax + 40 and point_in((cx, cz), [(p[0], p[2]) for p in [o["pts"][k] for k in o["loop"]]]):
+                covered = True
+                break
+        if not covered:
+            keep.append(f)
+    return keep
+
+
+def build(faces, reach, budget, log=print):
+    verts, vkey = [], {}
+
+    def vid(p):
+        if p not in vkey:
+            vkey[p] = len(verts)
+            verts.append(p)
+        return vkey[p]
+
+    # the ground as it is: edge (by its xz ends) -> faces
+    ground = Grid()
+    edges = defaultdict(list)
+    for fi, f in enumerate(faces):
+        loop = [f["pts"][k] for k in f["loop"]]
+        ground.add([(p[0], p[2]) for p in loop])
+        for i in range(len(loop)):
+            a, b = loop[i], loop[(i + 1) % len(loop)]
+            edges[frozenset(((a[0], a[2]), (b[0], b[2])))].append((fi, i))
+    xs = [p[0] for f in faces for p in f["pts"]]; zs = [p[2] for f in faces for p in f["pts"]]
+    box = (min(xs) - 1, max(xs) + 1, min(zs) - 1, max(zs) + 1)
+
+    def open_outside(mid, n):
+        """a ray from mid along n leaves the box meeting no ground"""
+        t = 12.0
+        while True:
+            p = (mid[0] + n[0] * t, mid[1] + n[1] * t)
+            if not (box[0] <= p[0] <= box[1] and box[2] <= p[1] <= box[3]):
+                return True
+            if ground.hit(p):
+                return False
+            t += 40.0 if t < 200 else 100.0
+
+    # the strips: source = (a, b, inner corners, source face info)
+    strips = []   # each: dict(a, b (xyz), ina, inb (xyz of the source's inner neighbours of a and b), uv.., face attrs, width)
+    n_out = 0
+    for key, uses in edges.items():
+        fi, i = uses[0]            # an edge used by several faces too: a face stacked on another has the same outer edge
+        f = faces[fi]
+        loop = [f["pts"][k] for k in f["loop"]]
+        luv = [f["uv"][k] for k in f["loop"]]
+        lrgb = [f["rgb"][k] for k in f["loop"]]
+        m = len(loop)
+        a, b = loop[i], loop[(i + 1) % m]
+        e = (b[0] - a[0], b[2] - a[2])
+        if math.hypot(*e) < 8:
+            continue
+        # the outward normal: away from the face's middle
+        cx = sum(p[0] for p in loop) / m; cz = sum(p[2] for p in loop) / m
+        n = norm((-e[1], e[0]))
+        mid = ((a[0] + b[0]) / 2, (a[2] + b[2]) / 2)
+        if dot(n, (mid[0] - cx, mid[1] - cz)) < 0:
+            n = (-n[0], -n[1])
+        if not open_outside(mid, n):
+            continue
+        # inner neighbours: the loop corner before a and after b (a triangle: its one other corner)
+        if m == 4:
+            ia, ib = (i - 1) % m, (i + 2) % m
+        else:
+            ia = ib = (i + 2) % m
+        depth = max(abs(dot((loop[ia][0] - a[0], loop[ia][2] - a[2]), n)), abs(dot((loop[ib][0] - b[0], loop[ib][2] - b[2]), n)))
+        strips.append({"a": a, "b": b, "ina": loop[ia], "inb": loop[ib], "uva": luv[i], "uvb": luv[(i + 1) % m],
+                       "uvia": luv[ia], "uvib": luv[ib], "rgba": lrgb[i], "rgbb": lrgb[(i + 1) % m], "rgbia": lrgb[ia], "rgbib": lrgb[ib],
+                       "tsb": f["tsb"], "cba": f["cba"], "hdr": f["hdr"], "n": n,
+                       "orient": 1 if area2([(p[0], p[2]) for p in loop]) > 0 else -1,
+                       "w": min(max(depth, W_MIN), W_MAX), "fade": 1.0})
+        n_out += 1
+    log("outer edges: %d" % n_out)
+
+    out_faces = []
+    covered = 0
+    ring = 0
+    while strips and covered < reach and len(out_faces) < budget:
+        ring += 1
+        # per vertex: mean of the incident strips' normals, widths, slopes
+        inc = defaultdict(list)
+        for s in strips:
+            inc[s["a"]].append(s); inc[s["b"]].append(s)
+        newv = {}
+        dirs = {}
+        for v, ss in inc.items():     # the mean of the edges' normals, longer edges counting more
+            wn = [(math.hypot(s["b"][0] - s["a"][0], s["b"][2] - s["a"][2]), s["n"]) for s in ss]
+            dirs[v] = norm((sum(l * n[0] for l, n in wn), sum(l * n[1] for l, n in wn))) or ss[0]["n"]
+        nbr = defaultdict(list)
+        for s in strips:
+            nbr[s["a"]].append(s["b"]); nbr[s["b"]].append(s["a"])
+        for _ in range(SMOOTH):       # ragged edges (a bank) would turn their strips every way: smooth along the edge
+            dirs = {v: norm((2 * d[0] + sum(dirs[q][0] for q in nbr[v]), 2 * d[1] + sum(dirs[q][1] for q in nbr[v]))) for v, d in dirs.items()}
+        for v, ss in inc.items():
+            dirv = dirs[v]
+            if dirv == (0.0, 0.0):
+                dirv = ss[0]["n"]
+            cos = min(dot(dirv, s["n"]) for s in ss)
+            miter = min(1.0 / max(cos, 0.3), MITER_MAX)
+            w = sum(s["w"] for s in ss) / len(ss)
+            # slope of the ground across the edge at this vertex (height - the inner neighbour's, per unit of depth)
+            sl = 0.0
+            for s in ss:
+                inner = s["ina"] if v == s["a"] else s["inb"]
+                dist = max(abs(dot((inner[0] - v[0], inner[2] - v[2]), s["n"])), 1.0)
+                sl += (v[1] - inner[1]) / dist * s["fade"]
+            sl = max(-SLOPE_MAX, min(SLOPE_MAX, sl / len(ss)))
+            newv[v] = (round(v[0] + dirv[0] * w * miter), round(v[1] + sl * w), round(v[2] + dirv[1] * w * miter))
+        nxt = []
+        for s in strips:
+            a, b = s["a"], s["b"]
+            a2, b2 = newv[a], newv[b]
+            # corners of the strip in loop order a, b, b2, a2 with the source's mirrored UVs / colours
+            corner = [(a, s["uva"], s["rgba"]), (b, s["uvb"], s["rgbb"]), (b2, s["uvib"], s["rgbib"]), (a2, s["uvia"], s["rgbia"])]
+            if area2([(c[0][0], c[0][2]) for c in corner]) * s["orient"] < 0:
+                corner = corner[::-1]
+            order = [0, 1, 3, 2] if len(corner) == 4 else [0, 1, 2]
+            mode = (0x3D if len(corner) == 4 else 0x35) << 24 | (1 << 16) | (s["hdr"] & 0xFFFF)
+            mode |= (s["hdr"] >> 24 & 2) << 24
+            out_faces.append({"hdr": mode, "v": [vid(corner[k][0]) for k in order], "uv": [corner[k][1] for k in order],
+                              "rgb": [corner[k][2] for k in order], "tsb": s["tsb"], "cba": s["cba"], "ring": ring})
+            e = (b2[0] - a2[0], b2[2] - a2[2])
+            if math.hypot(*e) < 8:
+                continue
+            n = norm((-e[1], e[0]))
+            mida = ((a[0] + b[0]) / 2 - (a2[0] + b2[0]) / 2, (a[2] + b[2]) / 2 - (a2[2] + b2[2]) / 2)
+            if dot(n, mida) > 0:
+                n = (-n[0], -n[1])
+            w = min(max(s["w"] * GROW, W_MIN), W_MAX)
+            nxt.append({"a": a2, "b": b2, "ina": a, "inb": b, "uva": s["uvia"], "uvb": s["uvib"], "uvia": s["uva"], "uvib": s["uvb"],
+                        "rgba": s["rgbia"], "rgbb": s["rgbib"], "rgbia": s["rgba"], "rgbib": s["rgbb"],                         "tsb": s["tsb"], "cba": s["cba"], "hdr": s["hdr"], "n": n, "orient": s["orient"], "w": w, "fade": s["fade"] * 0.6})
+        covered += sum(s["w"] for s in strips) / len(strips)
+        log("ring %d: %d strips, %d total, reach about %d" % (ring, len(strips), len(out_faces), covered))
+        strips = nxt
+    return verts, out_faces
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("json")
+    ap.add_argument("hmx")
+    ap.add_argument("--reach", type=int, default=7000)
+    ap.add_argument("--budget", type=int, default=1500)
+    ap.add_argument("--preview")
+    a = ap.parse_args()
+    d, V, faces = load(a.json)
+    ground = drop_covered(faces)
+    print("ground faces: %d of %d textured" % (len(ground), len(faces)))
+    verts, out = build(ground, a.reach, a.budget)
+    os.makedirs(os.path.dirname(os.path.abspath(a.hmx)), exist_ok=True)
+    open(a.hmx, "wb").write(hm.pack_hmx(int(d["hash"], 16), verts, out))
+    print("wrote %d polygons, %d vertices to %s" % (len(out), len(verts), a.hmx))
+    if a.preview:
+        preview(a.preview, d, ground, verts, out)
+
+
+def preview(path, d, ground, verts, out):
+    from PIL import Image, ImageDraw
+    S = 0.04
+    x0, z0 = -22000, -22000
+    img = Image.new("RGB", (int(48000 * S), int(44000 * S)), (20, 20, 40))
+    dr = ImageDraw.Draw(img)
+    P = lambda p: ((p[0] - x0) * S, (p[2] - z0) * S)
+    for f in ground:
+        dr.polygon([P(f["pts"][k]) for k in f["loop"]], fill=(90, 130, 60), outline=(60, 90, 40))
+    cols = [(200, 80, 80), (200, 160, 60), (80, 160, 200), (160, 80, 200), (80, 200, 120), (200, 200, 200)]
+    for f in out:
+        pts = [verts[i] for i in f["v"]]
+        loop = [pts[k] for k in ([0, 1, 3, 2] if len(pts) == 4 else [0, 1, 2])]
+        dr.polygon([P(p) for p in loop], fill=cols[(f["ring"] - 1) % 6], outline=(0, 0, 0))
+    img.save(path)
+
+
+if __name__ == "__main__":
+    main()
