@@ -39,20 +39,47 @@ def norm(a):
     return (a[0] / n, a[1] / n) if n > 1e-9 else (0.0, 0.0)
 
 
+def tri_area(uv):
+    (ax, ay), (bx, by), (cx, cy) = uv
+    return abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay))
+
+
+def affine(pts, uv):
+    """the map (x, z) -> (u, v) through three corners, or None"""
+    (x0, _, z0), (x1, _, z1), (x2, _, z2) = pts
+    det = (x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0)
+    if det == 0:
+        return None
+    def solve(f0, f1, f2):
+        a = ((f1 - f0) * (z2 - z0) - (f2 - f0) * (z1 - z0)) / det
+        b = ((x1 - x0) * (f2 - f0) - (x2 - x0) * (f1 - f0)) / det
+        return a, b, f0 - a * x0 - b * z0
+    return solve(uv[0][0], uv[1][0], uv[2][0]), solve(uv[0][1], uv[1][1], uv[2][1])
+
+
+def repair_quad(corner):
+    """corner: [(xyz, uv, rgb)] x4 in loop order (split 0 1 2 / 0 2 3). A triangle with no UV area gets its free corner's
+    UV from the map of the other triangle (the texture goes on over it); the pair's shared corners stay"""
+    cs = [list(c) for c in corner]
+    for bad, good, free in (((0, 1, 2), (0, 2, 3), 1), ((0, 2, 3), (0, 1, 2), 3)):
+        if tri_area([cs[k][1] for k in bad]) < 40 and tri_area([cs[k][1] for k in good]) >= 40:
+            m = affine([cs[k][0] for k in good], [cs[k][1] for k in good])
+            if m:
+                x, _, z = cs[free][0]
+                cs[free][1] = tuple(max(0, min(255, round(a * x + b * z + c))) for a, b, c in m)
+    return [tuple(c) for c in cs]
+
+
 def fix_uvs(uv):
-    """game order uv list: a triangle of the quad whose UVs are in a line draws nothing (the game's rasteriser can't
-    interpolate it): move its last corner's UV a little until it has an area"""
-    uv = [list(u) for u in uv]
-    tris = [(0, 1, 2)] if len(uv) == 3 else [(0, 1, 2), (1, 2, 3)]
-    for t in tris:
-        for tries in range(8):
-            a, b, c = (uv[i] for i in t)
-            if abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) >= 40:
-                break
-            k = t[1] if uv[t[0]] == uv[t[1]] else t[2]       # two equal corners: no third one helps
-            uv[k][0] = max(0, min(255, uv[k][0] + (8 if tries % 2 == 0 else -16)))
-            uv[k][1] = max(0, min(255, uv[k][1] + (8 if tries % 2 == 1 else -8)))
-    return [tuple(u) for u in uv]
+    """UVs of one triangle (game order). Corners whose UVs are in a line (a source face with two equal UVs along the
+    edge) would draw nothing, or a streak of one texel row: such a triangle gets a small square of the texture where
+    its UVs were (its colour, no pattern)"""
+    (ax, ay), (bx, by), (cx, cy) = uv[:3]
+    if abs((bx - ax) * (cy - ay) - (cx - ax) * (by - ay)) >= 40:
+        return [tuple(u) for u in uv]
+    mx, my = (ax + bx + cx) // 3, (ay + by + cy) // 3
+    mx, my = max(8, min(247, mx)), max(8, min(247, my))
+    return [(mx - 6, my - 6), (mx + 6, my - 6), (mx, my + 6)][:len(uv)]
 
 
 def area2(pts):
@@ -248,6 +275,7 @@ def build(faces, reach, budget, log=print):
             if area2([(c[0][0], c[0][2]) for c in corner]) * s["orient"] < 0:
                 corner = corner[::-1]
             # two triangles, not a quad: the game draws a warped quad's second triangle wrongly now and then (a hole)
+            corner = repair_quad(corner)
             for tri in ((0, 1, 2), (0, 2, 3)):
                 cs = [corner[k] for k in tri]
                 mode = 0x35 << 24 | (1 << 16) | (s["hdr"] & 0xFFFF)
