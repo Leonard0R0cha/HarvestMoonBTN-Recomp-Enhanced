@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hmbtn_area as hm  # noqa: E402
 
 BUCKET = 400
+RISE_MAX = 100         # carried ground rises at most this far above y=0 (y is down), unless its source already does: a slope that goes on would stick up
 SLOPE_MAX = 0.3        # |dy / dxz| the height may go on at
 MITER_MAX = 1.8
 W_MIN, W_MAX = 160, 800
@@ -165,9 +166,9 @@ def drop_covered(faces):
 
 
 def unify_grass(strips, folder, hash_hex, log=print):
-    """grass made of another tile than the usual one (the game blends patches of it into the ground) looks like a
-    stray patch when it is carried outward: a strip whose texels are green but not of the commonest texture takes
-    the texture and UVs of the nearest common green strip facing the same way"""
+    """a strip of a texture few others have (a grass tile the game blends into the ground, a patch of earth, a bank) looks
+    like a stray patch, or a shard once its slope is carried too, when it is carried outward: it takes the texture and UVs
+    of the nearest common green strip facing the same way"""
     try:
         from PIL import Image
     except ImportError:
@@ -199,7 +200,7 @@ def unify_grass(strips, folder, hash_hex, log=print):
     good = [s for s in strips if count[key_of(s)] >= common and green(s)]
     n = 0
     for s in strips:
-        if count[key_of(s)] >= common or not green(s):
+        if count[key_of(s)] >= common:
             continue
         m = mid(s)
         near = min((g for g in good if dot(g["n"], s["n"]) > 0.5), key=lambda g: (mid(g)[0] - m[0]) ** 2 + (mid(g)[1] - m[1]) ** 2, default=None)
@@ -314,7 +315,7 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
                 dist = max(abs(dot((inner[0] - v[0], inner[2] - v[2]), s["n"])), 1.0)
                 sl += (v[1] - inner[1]) / dist * s["fade"]
             sl = max(-SLOPE_MAX, min(SLOPE_MAX, sl / len(ss)))
-            newv[v] = (round(v[0] + dirv[0] * w * miter), round(v[1] + sl * w), round(v[2] + dirv[1] * w * miter))
+            newv[v] = (round(v[0] + dirv[0] * w * miter), round(max(v[1] + sl * w, min(v[1], -RISE_MAX))), round(v[2] + dirv[1] * w * miter))
         nxt = []
         for s in strips:
             a, b = s["a"], s["b"]
@@ -344,6 +345,23 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
         covered += sum(s["w"] for s in strips) / len(strips)
         log("ring %d: %d strips, %d total, reach about %d" % (ring, len(strips), len(out_faces), covered))
         strips = nxt
+    # a far ring of a concave edge can turn back over the ground or the rings it grew from: that would stand out of it
+    # as a shard. Ring by ring, a face whose middle is on what is already there is dropped.
+    seen = ground
+    kept = []
+    for r in sorted({f["ring"] for f in out_faces}):
+        mine = [f for f in out_faces if f["ring"] == r]
+        ok = []
+        for f in mine:
+            c = [verts[i] for i in f["v"]]
+            if not seen.hit((sum(p[0] for p in c) / 3, sum(p[2] for p in c) / 3)):
+                ok.append(f)
+        for f in ok:
+            seen.add([(verts[i][0], verts[i][2]) for i in f["v"]])
+        kept += ok
+    if len(kept) != len(out_faces):
+        log("folded back over what is there, dropped: %d" % (len(out_faces) - len(kept)))
+    out_faces = kept
     return verts, out_faces, edges0
 
 

@@ -28,7 +28,7 @@
  * - Only in the open-air areas (AREA_KIND, outdoor_kinds): copies of a room's floor would show outside
  *   its walls. Not while farmer 2's view is drawn.
  * - The game's primitive buffer (96000 bytes a frame, no check of its own) is used up to PRIM_KEEP from
- *   its end; the area takes 27-52 KB, the rest of the frame a few hundred bytes.
+ *   its end; the area takes 27-52 KB, the rest of the frame a few hundred bytes (a farm with fences and a greenhouse takes 78 KB: 16000 kept left room for 48 polygons of the extension, now 8000).
  * - No game time (g_cycle_scale 0), and the registers, the GTE, the polygon count (gp+628) and the
  *   words on the stack it uses are put back: only the primitive buffer and the ordering table differ,
  *   so the game plays the same, but recordings and co-op carry the option (edgefill). */
@@ -43,7 +43,7 @@
 #define AREA_KIND 0x800A0466u     /* halfword: the kind of area */
 #define DRAW_SET 0x8005E3C0u      /* -> the frame's drawing set: +280 its primitive buffer's next free byte, +292 its start */
 #define PRIM_ROOM 96000u
-#define PRIM_KEEP 16000u
+#define PRIM_KEEP 8000u
 #define PART_DRAW 0x8001C37Cu     /* draws one object (a0 the object table, a1 the object) */
 #define SAVED_SP 0x1F8003FCu      /* the model renderer runs on the scratchpad; the stack it left is here */
 #define GP_POLYS 628u             /* gp+628: polygons drawn by the renderer (its result) */
