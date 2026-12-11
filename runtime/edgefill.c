@@ -66,9 +66,9 @@
 
 /* the open-air areas, by AREA_KIND: 1 the farm, 8 the village by the farm (Ranch, the Poultry Farm
  * road), 12 the way up the mountain, 20, 26, 29 and 39 the town's streets, 34 the road from the
- * farm, 42 Rose Square, 48 the Poultry Farm. The house (2), the barn and coop (5, 4), the greenhouse
+ * farm, 42 Rose Square, 44 the beach, 48 the Poultry Farm. The house (2), the barn and coop (5, 4), the greenhouse
  * (6) and the town's houses are rooms. Not listed: no fill (as before). */
-static const int16_t outdoor_kinds[] = {1, 8, 12, 20, 26, 29, 34, 39, 42, 48};
+static const int16_t outdoor_kinds[] = {1, 8, 12, 20, 26, 29, 34, 39, 42, 44, 48};
 
 typedef struct { int16_t x, z; int x0, x1, y0, y1, z0, z1, first, count, rise_x, rise_z, slack_x, slack_z; } Column;
 typedef struct { int col, dx, dy, dz, depth; } Copy;
