@@ -50,6 +50,7 @@
 #define REACH 5                   /* copies outward, at most */
 #define MARGIN 48                 /* picture units around the view */
 #define RISE_MAX 900              /* the most a copy is raised or lowered by, a cell further */
+#define OVERLAP 300               /* a copy reaches this far under its neighbour: the ground's edge is ragged */
 #define SLACK_MIN 80              /* a copy is raised by at least this much (and at most SLACK_MAX) */
 #define SLACK_MAX 300
 #define DY_MAX 1500               /* no copy is further up or down than this */
@@ -274,6 +275,17 @@ void edge_fill(CPU *c) {
     v.bottom = 240 - ofy;
     if (v.h <= 0) return;
 
+    /* the camera's place in the area: view = t + R p, so p = -R^T t */
+    int cam[3];
+    for (int k = 0; k < 3; k++)
+        cam[k] = (int)(-((int64_t)v.r[k] * v.t[0] + (int64_t)v.r[3 + k] * v.t[1] + (int64_t)v.r[6 + k] * v.t[2]) / 4096);
+
+    static int overlap = -1, slack_pct = 100;
+    if (overlap < 0) {
+        const char *e = getenv("EF_OVERLAP"), *f = getenv("EF_SLACK");
+        overlap = e ? atoi(e) : OVERLAP;
+        slack_pct = f ? atoi(f) : 100;
+    }
     /* the copies that can be seen, one per spot */
     static Copy copies[MAX_COPIES];
     static uint32_t spots[SPOTS];
@@ -291,9 +303,12 @@ void edge_fill(CPU *c) {
         for (int a = 0; a <= REACH; a++)
             for (int b = 0; b <= REACH; b++) {
                 if ((!a && !b) || (a && !ex) || (b && !ez) || ncopies >= MAX_COPIES) continue;
-                int dx = ex * a * sx, dz = ez * b * sz, dy = a * ex * col->rise_x + b * ez * col->rise_z;
-                int up = a && b ? (col->slack_x > col->slack_z ? col->slack_x : col->slack_z) : a ? col->slack_x : col->slack_z;
-                dy -= up;
+                int dx = ex * a * (sx - overlap), dz = ez * b * (sz - overlap), dy = (a * ex * col->rise_x * (sx - overlap) / sx) + (b * ez * col->rise_z * (sz - overlap) / sz);
+                /* the camera outside the edge a copy meets sees the edge's cliff (undrawn) if the copy is lower:
+                 * raise it; the camera inside sees the copy's own cliff if it is higher: lower it. Once per
+                 * axis it is shifted along, so that copies next to each other keep meeting */
+                if (a) dy += (cam[0] - (ex > 0 ? col->x1 : col->x0)) * ex > 0 ? -(col->slack_x * slack_pct / 100) : (col->slack_x * slack_pct / 100);
+                if (b) dy += (cam[2] - (ez > 0 ? col->z1 : col->z0)) * ez > 0 ? -(col->slack_z * slack_pct / 100) : (col->slack_z * slack_pct / 100);
                 if (abs(dy) > DY_MAX) continue;
                 int x0 = col->x0 + dx, x1 = col->x1 + dx, z0 = col->z0 + dz, z1 = col->z1 + dz;
                 if (covered(x0, x1, z0, z1)) continue;
