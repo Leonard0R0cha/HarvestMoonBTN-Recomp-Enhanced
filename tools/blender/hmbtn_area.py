@@ -175,7 +175,7 @@ def build_mesh(name, verts, polys, folder, hash_hex, mats, cache):
     for i, p in enumerate(polys):
         order = ZORDER if len(p["v"]) == 4 else range(len(p["v"]))
         for j, k in enumerate(order):
-            uv[starts[i] + j].vector = (p["uv"][k][0] / 256.0, 1.0 - p["uv"][k][1] / 256.0)
+            uv[starts[i] + j].uv = (p["uv"][k][0] / 256.0, 1.0 - p["uv"][k][1] / 256.0)
             c = p["rgb"][k] if k < len(p["rgb"]) else p["rgb"][0]
             col[starts[i] + j].color_srgb = (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0, 1.0)
         mi.append(mats.index(material_for(tex_key(p["tsb"], p["cba"]), folder, hash_hex, cache)) if p["tsb"] or p["cba"] else 0)
@@ -213,7 +213,7 @@ def import_area(path):
     area = bpy.data.objects.new("HM_Area_" + hash_hex, ob_mesh)
     ext = bpy.data.objects.new("HM_Extension", ext_mesh)
     for ob in (area, ext):
-        ob["hm_hash"] = int(hash_hex, 16)
+        ob["hm_hash"] = hash_hex                 # a string: the hash does not fit a custom int property
         ob["hm_folder"] = folder
         coll.objects.link(ob)
     area.hide_select = True                      # the original cells are read-only
@@ -289,7 +289,7 @@ def export_extension(ext_ob, path):
         return vmap[g]
 
     def corner(li):
-        u, v = uvl[li].vector
+        u, v = uvl[li].uv
         c = col[li].color_srgb if col is not None else (0, 0, 0, 0)
         rgb = tuple(round(x * 255) for x in c[:3]) if c[3] > 0.5 else (128, 128, 128)
         return (clamp(int(u * 256), 0, 255), clamp(int((1.0 - v) * 256), 0, 255)), rgb
@@ -316,7 +316,7 @@ def export_extension(ext_ob, path):
                 add(f.index, list(t.loops))
     bad = sum(1 for p in polys if not (p["tsb"] or p["cba"]))
     with open(path, "wb") as fh:
-        fh.write(pack_hmx(int(ext_ob["hm_hash"]), verts, polys))
+        fh.write(pack_hmx(int(ext_ob["hm_hash"], 16), verts, polys))
     return len(polys), bad
 
 
@@ -399,7 +399,7 @@ if bpy:
         def invoke(self, context, event):
             ext = bpy.data.objects.get("HM_Extension")
             if ext:
-                self.filepath = "%08x.hmx" % int(ext["hm_hash"])
+                self.filepath = "%s.hmx" % ext["hm_hash"]
             context.window_manager.fileselect_add(self)
             return {"RUNNING_MODAL"}
 
