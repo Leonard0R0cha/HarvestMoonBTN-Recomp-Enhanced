@@ -50,8 +50,11 @@
 #define CELL 1600
 #define REACH 5                   /* copies outward, at most */
 #define MARGIN 48                 /* picture units around the view */
-#define RISE_MAX 900              /* the most a copy is raised or lowered by, a cell further */
-#define OVERLAP 300               /* a copy reaches this far under its neighbour: the ground's edge is ragged */
+#define FARM_KIND 1               /* the area the tuned values below were made for */
+#define RISE_MAX 400              /* the most a copy is raised or lowered by, a cell further (the farm: FARM_RISE_MAX) */
+#define FARM_RISE_MAX 900         /* the farm's south bank rises more than that */
+#define OVERLAP 0                 /* a copy reaches this far under its neighbour (the farm's ragged edge: FARM_OVERLAP) */
+#define FARM_OVERLAP 300
 #define SLACK_MIN 80              /* a copy is raised by at least this much (and at most SLACK_MAX) */
 #define SLACK_MAX 300
 #define DY_MAX 1500               /* no copy is further up or down than this */
@@ -183,9 +186,9 @@ static void build(uint32_t table, uint32_t points, int n) {
                 for (int s = 0; s < 4; s++) if (side[s]) { sum[s] += y; cnt[s]++; if (y < lo[s]) lo[s] = y; if (y > hi[s]) hi[s] = y; }
             }
         }
-        int hgt[4];
+        int hgt[4], rise_max = (int16_t)MEM_R16(AREA_KIND) == FARM_KIND ? FARM_RISE_MAX : RISE_MAX;
         for (int s = 0; s < 4; s++) hgt[s] = cnt[s] ? (int)(sum[s] / cnt[s]) : 0;
-        col->rise_x = cnt[0] && cnt[1] && abs(hgt[1] - hgt[0]) <= RISE_MAX ? hgt[1] - hgt[0] : 0;   /* x1 side - x0 side */
+        col->rise_x = cnt[0] && cnt[1] && abs(hgt[1] - hgt[0]) <= rise_max ? hgt[1] - hgt[0] : 0;   /* x1 side - x0 side */
         /* the heights along a side are not level, so a copy is raised by how much they differ (both sides of
          * the column): a copy lower than the edge it meets shows the edge's cliff, black, to a camera outside
          * the area; a little higher only hides a sliver of the ground behind it */
@@ -196,7 +199,7 @@ static void build(uint32_t table, uint32_t points, int n) {
         if (col->slack_x > SLACK_MAX) col->slack_x = SLACK_MAX;
         if (col->slack_z < SLACK_MIN) col->slack_z = SLACK_MIN;
         if (col->slack_z > SLACK_MAX) col->slack_z = SLACK_MAX;
-        col->rise_z = cnt[2] && cnt[3] && abs(hgt[3] - hgt[2]) <= RISE_MAX ? hgt[3] - hgt[2] : 0;
+        col->rise_z = cnt[2] && cnt[3] && abs(hgt[3] - hgt[2]) <= rise_max ? hgt[3] - hgt[2] : 0;
     }
 }
 
@@ -635,12 +638,11 @@ void edge_fill(CPU *c) {
     for (int k = 0; k < 3; k++)
         cam[k] = (int)(-((int64_t)v.r[k] * v.t[0] + (int64_t)v.r[3 + k] * v.t[1] + (int64_t)v.r[6 + k] * v.t[2]) / 4096);
 
-    static int overlap = -1, slack_pct = 100;
-    if (overlap < 0) {
-        const char *e = getenv("EF_OVERLAP"), *f = getenv("EF_SLACK");
-        overlap = e ? atoi(e) : OVERLAP;
-        slack_pct = f ? atoi(f) : 100;
-    }
+    /* the overlap and the raising/lowering by the edge's unevenness were tuned on the farm; elsewhere they
+     * shift roads and make steps, so the other areas get none (EF_OVERLAP, EF_SLACK: to try other values) */
+    int farm = (int16_t)MEM_R16(AREA_KIND) == FARM_KIND;
+    const char *eo = getenv("EF_OVERLAP"), *es = getenv("EF_SLACK");
+    int overlap = eo ? atoi(eo) : farm ? FARM_OVERLAP : OVERLAP, slack_pct = es ? atoi(es) : farm ? 100 : 0;
     /* the copies that can be seen, one per spot */
     static Copy copies[MAX_COPIES];
     static uint32_t spots[SPOTS];
