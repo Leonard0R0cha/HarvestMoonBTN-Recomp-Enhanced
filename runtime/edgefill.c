@@ -37,6 +37,7 @@
 #include "gte.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 #define AREA_KIND 0x800A0466u     /* halfword: the kind of area */
 #define DRAW_SET 0x8005E3C0u      /* -> the frame's drawing set: +280 its primitive buffer's next free byte, +292 its start */
@@ -48,7 +49,10 @@
 #define CELL 1600
 #define REACH 5                   /* copies outward, at most */
 #define MARGIN 48                 /* picture units around the view */
-#define RISE_MAX 400              /* the most a copy is raised or lowered by, a cell further */
+#define RISE_MAX 900              /* the most a copy is raised or lowered by, a cell further */
+#define SLACK_MIN 80              /* a copy is raised by at least this much (and at most SLACK_MAX) */
+#define SLACK_MAX 300
+#define DY_MAX 1500               /* no copy is further up or down than this */
 #define HIGH_MAX 600              /* ground is at most this far above the column's lowest */
 #define MAX_COLS 1024
 #define MAX_POLYS 32768
@@ -61,7 +65,7 @@
  * (6) and the town's houses are rooms. Not listed: no fill (as before). */
 static const int16_t outdoor_kinds[] = {1, 8, 12, 20, 26, 29, 34, 39, 42, 48};
 
-typedef struct { int16_t x, z; int x0, x1, y0, y1, z0, z1, first, count, rise_x, rise_z; } Column;
+typedef struct { int16_t x, z; int x0, x1, y0, y1, z0, z1, first, count, rise_x, rise_z, slack_x, slack_z; } Column;
 typedef struct { int col, dx, dy, dz, depth; } Copy;
 
 static Column cols[MAX_COLS];
@@ -165,6 +169,7 @@ static void build(uint32_t table, uint32_t points, int n) {
          * the rise across it (outer side - inner side), so that it meets the edge (a bank at the
          * edge of the farm goes on rising gently); a rise over RISE_MAX (a cliff, a wall) not */
         int64_t sum[4] = {0}, cnt[4] = {0};
+        int lo[4] = {99999, 99999, 99999, 99999}, hi[4] = {-99999, -99999, -99999, -99999};
         for (int j = col->first; j < col->first + col->count; j++) {
             uint32_t obj = table + 28u * polys[j].part, verts = table + MEM_R32(obj);
             int vo[4];
@@ -173,12 +178,22 @@ static void build(uint32_t table, uint32_t points, int n) {
                 uint32_t vv = verts + 8u * MEM_R16(table + polys[j].off + (uint32_t)vo[q]);
                 int x = (int16_t)MEM_R16(vv), y = (int16_t)MEM_R16(vv + 2u), z = (int16_t)MEM_R16(vv + 4u);
                 int side[4] = {abs(x - col->x0) <= 50, abs(x - col->x1) <= 50, abs(z - col->z0) <= 50, abs(z - col->z1) <= 50};
-                for (int s = 0; s < 4; s++) if (side[s]) { sum[s] += y; cnt[s]++; }
+                for (int s = 0; s < 4; s++) if (side[s]) { sum[s] += y; cnt[s]++; if (y < lo[s]) lo[s] = y; if (y > hi[s]) hi[s] = y; }
             }
         }
         int hgt[4];
         for (int s = 0; s < 4; s++) hgt[s] = cnt[s] ? (int)(sum[s] / cnt[s]) : 0;
         col->rise_x = cnt[0] && cnt[1] && abs(hgt[1] - hgt[0]) <= RISE_MAX ? hgt[1] - hgt[0] : 0;   /* x1 side - x0 side */
+        /* the heights along a side are not level, so a copy is raised by how much they differ (both sides of
+         * the column): a copy lower than the edge it meets shows the edge's cliff, black, to a camera outside
+         * the area; a little higher only hides a sliver of the ground behind it */
+        for (int s = 0; s < 4; s++) if (!cnt[s]) lo[s] = hi[s] = 0;
+        col->slack_x = (hi[0] - lo[0]) + (hi[1] - lo[1]);
+        col->slack_z = (hi[2] - lo[2]) + (hi[3] - lo[3]);
+        if (col->slack_x < SLACK_MIN) col->slack_x = SLACK_MIN;
+        if (col->slack_x > SLACK_MAX) col->slack_x = SLACK_MAX;
+        if (col->slack_z < SLACK_MIN) col->slack_z = SLACK_MIN;
+        if (col->slack_z > SLACK_MAX) col->slack_z = SLACK_MAX;
         col->rise_z = cnt[2] && cnt[3] && abs(hgt[3] - hgt[2]) <= RISE_MAX ? hgt[3] - hgt[2] : 0;
     }
 }
@@ -277,6 +292,9 @@ void edge_fill(CPU *c) {
             for (int b = 0; b <= REACH; b++) {
                 if ((!a && !b) || (a && !ex) || (b && !ez) || ncopies >= MAX_COPIES) continue;
                 int dx = ex * a * sx, dz = ez * b * sz, dy = a * ex * col->rise_x + b * ez * col->rise_z;
+                int up = a && b ? (col->slack_x > col->slack_z ? col->slack_x : col->slack_z) : a ? col->slack_x : col->slack_z;
+                dy -= up;
+                if (abs(dy) > DY_MAX) continue;
                 int x0 = col->x0 + dx, x1 = col->x1 + dx, z0 = col->z0 + dz, z1 = col->z1 + dz;
                 if (covered(x0, x1, z0, z1)) continue;
                 int depth = in_view(&v, x0, x1, col->y0 + dy, col->y1 + dy, z0, z1);
@@ -291,6 +309,21 @@ void edge_fill(CPU *c) {
                 ncopies++;
             }
     }
+    { const char *e = getenv("EF_DEBUG"); FILE *dbg = e ? fopen(e, "w") : NULL; if (dbg) {
+        fprintf(dbg, "EFDBG area %d n=%d ncols=%d ncopies=%d view l%d r%d t%d b%d h%d t=%d,%d,%d\n", (int16_t)MEM_R16(AREA_KIND), n, ncols, ncopies, v.left, v.right, v.top, v.bottom, v.h, v.t[0], v.t[1], v.t[2]);
+        fprintf(dbg, "R %d %d %d %d %d %d %d %d %d\n", v.r[0], v.r[1], v.r[2], v.r[3], v.r[4], v.r[5], v.r[6], v.r[7], v.r[8]);
+        for (int k = 0; k < ncols; k++) { const Column *q = &cols[k];
+            fprintf(dbg, "COL %d,%d cnt=%d x %d..%d z %d..%d y %d..%d rise %d %d\n", q->x, q->z, q->count, q->x0, q->x1, q->z0, q->z1, q->y0, q->y1, q->rise_x, q->rise_z); }
+        for (int i = 0; i < ncopies; i++) fprintf(dbg, "COPY col%d d %d %d %d depth %d\n", copies[i].col, copies[i].dx, copies[i].dy, copies[i].dz, copies[i].depth);
+        for (int k = 0; k < ncols; k++) for (int j = cols[k].first; j < cols[k].first + cols[k].count; j++) {
+            uint32_t obj = table + 28u * polys[j].part, verts = table + MEM_R32(obj); int vo[4];
+            packet(MEM_R32(table + polys[j].off), vo);
+            fprintf(dbg, "POLY %d part %d", k, polys[j].part);
+            for (int q = 0; q < 4 && vo[q] >= 0; q++) { uint32_t vv = verts + 8u * MEM_R16(table + polys[j].off + (uint32_t)vo[q]);
+                fprintf(dbg, " %d,%d,%d", (int16_t)MEM_R16(vv), (int16_t)MEM_R16(vv + 2u), (int16_t)MEM_R16(vv + 4u)); }
+            fprintf(dbg, "\n"); }
+        fclose(dbg);
+    } }
     if (!ncopies) return;
     qsort(copies, (size_t)ncopies, sizeof copies[0], by_depth);
 
