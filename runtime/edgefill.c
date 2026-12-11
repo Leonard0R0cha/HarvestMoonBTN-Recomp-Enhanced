@@ -400,7 +400,7 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
     fprintf(f, "],\n \"polys\": [");
     for (int i = 0; i < nx; i++) {
         const XPoly *q = &xp[i];
-        fprintf(f, "%s\n  {\"obj\": %d, \"mode\": %d, \"flag\": %d, \"v\": [", i ? "," : "", q->obj, (int)(q->hdr >> 24), (int)((q->hdr >> 16) & 0xFF));
+        fprintf(f, "%s\n  {\"obj\": %d, \"mode\": %d, \"flag\": %d, \"lo\": %d, \"v\": [", i ? "," : "", q->obj, (int)(q->hdr >> 24), (int)((q->hdr >> 16) & 0xFF), (int)(q->hdr & 0xFFFF));
         for (int k = 0; k < q->nv; k++) fprintf(f, "%s%d", k ? "," : "", q->vi[k]);
         fprintf(f, "], \"rgb\": [");
         for (int k = 0; k < q->ncol; k++) fprintf(f, "%s[%d,%d,%d]", k ? "," : "", q->col[k][0], q->col[k][1], q->col[k][2]);
@@ -465,9 +465,142 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
     free(xp); free(slots); free(vert);
 }
 
+/* ---- an authored extension of the area (textures/maps/<hash>.hmx, tools/blender/hmbtn_area.py): polygons in
+ * the area's own coordinates, with the game's own texture pages and CLUTs, drawn instead of the procedural copies
+ * (mapext = 1, with widescreen). One at a time through 8001C37C like the copies: the polygon is written as a
+ * TMD packet (gouraud textured, 3 or 4 corners) below the object, which is an object of one polygon. Format:
+ * "HMX1", u32 hash, u32 nverts, u32 npolys, nverts x {i16 x, y, z, 0}, npolys x 40 bytes (u32 header, u16 v[4],
+ * u8 uv[4][2], u16 tsb, u16 cba, u8 rgb[4][3], u8 nv, 3 pad). */
+#define EXT_MAX_POLYS 65536
+typedef struct { uint32_t hdr; uint16_t v[4]; uint8_t uv[4][2]; uint16_t tsb, cba; uint8_t rgb[4][3]; uint8_t nv; int box[6]; } ExtPoly;
+typedef struct { int16_t (*vert)[3]; ExtPoly *poly; int nverts, npolys; } Ext;
+typedef struct { int depth, idx; } ExtDraw;
+
+static Ext ext;
+static uint32_t ext_hash;
+static int ext_tried;
+
+static void ext_free(void) {
+    free(ext.vert); free(ext.poly);
+    memset(&ext, 0, sizeof ext);
+}
+
+/* the area's extension, loaded once per area (NULL: none, or not valid) */
+static const Ext *ext_for(uint32_t hash) {
+    if (ext_tried && ext_hash == hash) return ext.npolys ? &ext : NULL;
+    ext_free();
+    ext_tried = 1;
+    ext_hash = hash;
+    char path[1200];
+    snprintf(path, sizeof path, "%stextures/maps/%08x.hmx", exe_dir_path(), hash);
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    uint32_t head[4];
+    if (fread(head, 4, 4, f) != 4 || memcmp(head, "HMX1", 4) || head[1] != hash || head[2] > 65536 || head[3] > EXT_MAX_POLYS) {
+        LOGW("map extension %s: not a valid file for this area", path);
+        fclose(f);
+        return NULL;
+    }
+    int nv = (int)head[2], np = (int)head[3];
+    ext.vert = malloc(sizeof *ext.vert * (size_t)(nv + 1));
+    ext.poly = malloc(sizeof *ext.poly * (size_t)(np + 1));
+    int ok = ext.vert && ext.poly;
+    for (int i = 0; ok && i < nv; i++) { int16_t t[4]; ok = fread(t, 2, 4, f) == 4; ext.vert[i][0] = t[0]; ext.vert[i][1] = t[1]; ext.vert[i][2] = t[2]; }
+    for (int i = 0; ok && i < np; i++) {
+        uint8_t b[40];
+        ok = fread(b, 1, 40, f) == 40;
+        if (!ok) break;
+        ExtPoly *q = &ext.poly[i];
+        memcpy(&q->hdr, b, 4);
+        for (int k = 0; k < 4; k++) { q->v[k] = (uint16_t)(b[4 + 2 * k] | b[5 + 2 * k] << 8); q->uv[k][0] = b[12 + 2 * k]; q->uv[k][1] = b[13 + 2 * k]; }
+        q->tsb = (uint16_t)(b[20] | b[21] << 8);
+        q->cba = (uint16_t)(b[22] | b[23] << 8);
+        memcpy(q->rgb, b + 24, 12);
+        q->nv = b[36];
+        if ((q->nv != 3 && q->nv != 4)) { ok = 0; break; }
+        q->box[0] = q->box[2] = q->box[4] = 99999;
+        q->box[1] = q->box[3] = q->box[5] = -99999;
+        for (int k = 0; k < q->nv && ok; k++) {
+            if (q->v[k] >= nv) { ok = 0; break; }
+            for (int a = 0; a < 3; a++) {
+                int c = ext.vert[q->v[k]][a];
+                if (c < q->box[2 * a]) q->box[2 * a] = c;
+                if (c > q->box[2 * a + 1]) q->box[2 * a + 1] = c;
+            }
+        }
+    }
+    fclose(f);
+    if (!ok) { LOGW("map extension %s: damaged", path); ext_free(); return NULL; }
+    ext.nverts = nv;
+    ext.npolys = np;
+    LOGI("map extension: %d polygons from %s", np, path);
+    return np ? &ext : NULL;
+}
+
+/* write polygon q as a packet and its corners below the object, and draw it through 8001C37C */
+static void ext_poly(CPU *c, uint32_t table, uint32_t obj, const ExtPoly *q) {
+    uint32_t va = obj - 0x80u, pa = obj - 0x40u, nv = q->nv;
+    for (uint32_t k = 0; k < nv; k++) {
+        const int16_t *p = ext.vert[q->v[k]];
+        MEM_W16(va + 8u * k, (uint16_t)p[0]); MEM_W16(va + 8u * k + 2u, (uint16_t)p[1]); MEM_W16(va + 8u * k + 4u, (uint16_t)p[2]); MEM_W16(va + 8u * k + 6u, 0);
+    }
+    MEM_W32(pa, q->hdr);
+    for (uint32_t k = 0; k < nv; k++) {
+        MEM_W32(pa + 4u + 4u * k, (uint32_t)q->uv[k][0] | (uint32_t)q->uv[k][1] << 8 | (k == 0 ? (uint32_t)q->cba << 16 : k == 1 ? (uint32_t)q->tsb << 16 : 0u));
+        MEM_W32(pa + 4u + 4u * nv + 4u * k, (uint32_t)q->rgb[k][0] | (uint32_t)q->rgb[k][1] << 8 | (uint32_t)q->rgb[k][2] << 16);
+        MEM_W16(pa + 4u + 8u * nv + 2u * k, (uint16_t)k);
+    }
+    MEM_W32(obj, va - table);
+    MEM_W32(obj + 16, pa - table);
+    MEM_W32(obj + 20, 1);
+    c->r[4] = table;
+    c->r[5] = obj;
+    call_addr(c, PART_DRAW);
+}
+
+static int by_depth_ext(const void *a, const void *b) {
+    return ((const ExtDraw *)a)->depth - ((const ExtDraw *)b)->depth;
+}
+
+static void ext_draw(CPU *c, const Ext *e, const View *v, uint32_t table) {
+    static ExtDraw list[EXT_MAX_POLYS];
+    int n = 0;
+    for (int i = 0; i < e->npolys; i++) {
+        const int *b = e->poly[i].box;
+        int depth = in_view(v, b[0], b[1], b[2], b[3], b[4], b[5]);
+        if (depth >= 0) { list[n].depth = depth; list[n].idx = i; n++; }
+    }
+    if (!n) return;
+    qsort(list, (size_t)n, sizeof list[0], by_depth_ext);
+    static uint8_t *gte_keep;
+    if (!gte_keep) gte_keep = malloc(gte_state_size());
+    if (!gte_keep) return;
+    gte_save_state(gte_keep);
+    uint32_t regs[32], hi = c->hi, lo = c->lo, scale = g_cycle_scale, gp = c->r[28];
+    uint16_t polys_drawn = MEM_R16(gp + GP_POLYS);
+    memcpy(regs, c->r, sizeof regs);
+    uint32_t obj = MEM_R32(SAVED_SP) - 0x800u, keep[7];
+    for (int k = 0; k < 7; k++) keep[k] = MEM_R32(obj + 4u * k);
+    uint32_t set = MEM_R32(DRAW_SET), limit = MEM_R32(set + 292) + PRIM_ROOM - PRIM_KEEP;
+    for (int k = 1; k < 7; k++) MEM_W32(obj + 4u * k, MEM_R32(table + 4u * k));   /* the first object's other fields */
+    g_cycle_scale = 0;
+    for (int i = 0; i < n; i++) {
+        if (MEM_R32(set + 280) + 64u > limit) break;
+        ext_poly(c, table, obj, &e->poly[list[i].idx]);
+    }
+    g_cycle_scale = scale;
+    for (int k = 0; k < 7; k++) MEM_W32(obj + 4u * k, keep[k]);
+    MEM_W16(gp + GP_POLYS, polys_drawn);
+    gte_load_state(gte_keep);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+}
+
 void edge_fill(CPU *c) {
     const char *dir = export_dir();
-    if ((!(g_cfg.edgefill && g_cfg.ws_w) && !dir) || g_view2_run || !outdoor((int16_t)MEM_R16(AREA_KIND))) return;
+    int fill = g_cfg.edgefill && g_cfg.ws_w, authored = g_cfg.mapext && g_cfg.ws_w;
+    if ((!fill && !authored && !dir) || g_view2_run || !outdoor((int16_t)MEM_R16(AREA_KIND))) return;
     uint32_t tmd = c->r[19], table = tmd + 12u;               /* s3: the TMD */
     int32_t n = (int32_t)MEM_R32(tmd + 8u);
     if (n <= 0 || n > 4096) return;
@@ -475,8 +608,8 @@ void edge_fill(CPU *c) {
 
     uint32_t hash = area_hash_of(table, points, n);
     if (dir && export_due(hash)) area_export(dir, table, points, n, hash, (int16_t)MEM_R16(AREA_KIND));
-    if (!g_cfg.edgefill || !g_cfg.ws_w) return;
-    if (hash != area_hash || n != area_n) { build(table, points, n); area_hash = hash; area_n = n; }
+    const Ext *authored_ext = authored ? ext_for(hash) : NULL;
+    if (!fill && !authored_ext) return;
 
     View v;
     uint32_t rm[5];
@@ -492,6 +625,8 @@ void edge_fill(CPU *c) {
     v.top = -ofy;
     v.bottom = 240 - ofy;
     if (v.h <= 0) return;
+    if (authored_ext) { ext_draw(c, authored_ext, &v, table); return; }       /* the authored ground, instead of the copies */
+    if (hash != area_hash || n != area_n) { build(table, points, n); area_hash = hash; area_n = n; }
 
     /* the camera's place in the area: view = t + R p, so p = -R^T t */
     int cam[3];

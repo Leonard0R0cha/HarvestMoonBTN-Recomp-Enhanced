@@ -19,6 +19,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `truecolor = 0` | shading in the console's 15-bit colour, in steps (on: 8 bits a channel, smooth; see "True colour" below) | upscale 2+ |
 | `widescreen = 16:9` | wider 3D view (also `16:10`, `21:9`) | upscale 2+ for 2D objects |
 | `edgefill = 0` | turns off the ground carried on past the edge of the area (on with widescreen): black corners there | widescreen |
+| `mapext = 0` | ignores hand-made ground extensions (`textures/maps/<id>.hmx`, see below); recordings and co-op carry it | widescreen |
 | `scaling = sharp-bilinear` | sharp pixels that stay even at any window size | |
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
 | `portraits = 1` | Dialogue portraits drawn with redrawn images from `textures/portraits/`, on and off apart from `texturepack` | upscale 2+ |
@@ -903,3 +904,20 @@ upscale 4, 8192×4096 with ssaa) took half of the time above before.
   after (the scenery moves halfway); speed was measured with replays paced in real time from a
   given frame, since an unthrottled replay never leaves the game idle and hides when pictures
   are due.
+
+### Hand-made ground past the edge (`mapext`, with widescreen)
+
+Instead of repeating the ground at the edge (`edgefill`), an area can have its extension modelled in Blender.
+Nothing from the game is shipped: you make the files from your own copy.
+
+1. Run the game with `EF_EXPORT=<existing folder>` set (any run: it writes each outdoor area once, about a second
+   after it is first drawn): `<id>.json`, `<id>.obj`, `<id>.mtl` and the texture pages as PNGs (`<id>_t<page>_c<clut>.png`).
+   `python tools/check_area_export.py <folder>/<id>.json` checks it. `<id>` is the area's hash, shown in the log.
+2. In Blender 4.x install `tools/blender/hmbtn_area.py` (Preferences > Add-ons > Install from Disk), open the sidebar
+   tab *HM BTN*, import the `.json`. The original ground is locked; model the extension in the object
+   `HM_Extension` (*Copy cells* to start from copies of original cells, then extrude and move vertices; new faces
+   must use one of the area's textures: *Texture from active*), then *Export extension*.
+3. Put `<id>.hmx` in `textures/maps/` next to the game. When the area is drawn the polygons in it replace the repeated ground
+   (the same drawing path as `edgefill`: sorted, culled and made into in-between pictures like the area itself).
+   Areas without a file keep `edgefill`. The file is read when the area is first drawn, so restart the game after changing it.
+
