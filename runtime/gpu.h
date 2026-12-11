@@ -167,6 +167,7 @@ void     texpack_dump_to(const char *dir);
 uint64_t texpack_key(int w, int h, const uint16_t *px);
 const TexImage *texpack_find(uint64_t key);
 void     texpack_dump(uint64_t key, int w, int h, const uint16_t *px);
+int      texpack_write_png(const char *path, int w, int h, const uint16_t *px);   /* any texels, as RGBA (0 transparent); 1 = written */
 /* 3D texture packs (g_texpack3d, g_texdump3d; texpack_load3d, texpack_dump3d_to): images drawn
  * instead of the textures of 3D polygons (every corner with a PGXP depth, not a sprite), found by the
  * key texpack_key3d of the uploaded image the polygon reads (gpu.c Up3: its texels' hash), its

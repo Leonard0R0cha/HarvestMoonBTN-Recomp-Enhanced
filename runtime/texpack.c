@@ -732,38 +732,21 @@ static void png_chunk(FILE *fp, const char *type, const uint8_t *d, size_t n)
     fwrite(b, 1, 4, fp);
 }
 
-/* Writes texels as <dump folder>/<key>.png (RGBA; texel 0 transparent, bit 15 not kept), once per key
- * and session, and not over a file that is there already; with name (a 3D texture's, name3d), as
- * <3D dump folder>/<name>.png. */
-static void dump_png(uint64_t key, const char *name, int w, int h, const uint16_t *px)
+/* Writes texels to path as an RGBA PNG (texel 0 transparent, bit 15 not kept); 1 = written. */
+int texpack_write_png(const char *path, int w, int h, const uint16_t *px)
 {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
-    char path[1200];
     size_t stride = (size_t)w * 4 + 1, n = stride * (size_t)h, nb = (n + 65534) / 65535, i, o = 2;
     uint8_t ihdr[13] = { 0 }, *raw, *z;
-    uint32_t a = 1, b = 0, s = (uint32_t)key & (DUMPED_N - 1);
+    uint32_t a = 1, b = 0;
     FILE *fp;
     int k;
-    while (dumped[s] && dumped[s] != key)
-        s = (s + 1) & (DUMPED_N - 1);
-    if (dumped[s] == key || ndumped >= DUMPED_N / 2)
-        return;
-    dumped[s] = key;
-    ndumped++;
-    if (name)
-        snprintf(path, sizeof path, "%s/%s.png", dump3_dir, name);
-    else
-        snprintf(path, sizeof path, "%s/%016llx.png", dump_dir, (unsigned long long)key);
-    if ((fp = fopen(path, "rb")) != NULL) {
-        fclose(fp);
-        return;
-    }
     raw = malloc(n);
     z = malloc(n + nb * 5 + 6);
     if (!raw || !z || !(fp = fopen(path, "wb"))) {
         free(raw);
         free(z);
-        return;
+        return 0;
     }
     for (k = 0; k < w * h; k++) {
         uint8_t *p = raw + (size_t)(k / w) * stride + 1 + (size_t)(k % w) * 4;
@@ -803,7 +786,33 @@ static void dump_png(uint64_t key, const char *name, int w, int h, const uint16_
     fclose(fp);
     free(raw);
     free(z);
-    LOGI("texture dumped: %s (%dx%d)", path, w, h);
+    return 1;
+}
+
+/* Writes texels as <dump folder>/<key>.png (RGBA; texel 0 transparent, bit 15 not kept), once per key
+ * and session, and not over a file that is there already; with name (a 3D texture's, name3d), as
+ * <3D dump folder>/<name>.png. */
+static void dump_png(uint64_t key, const char *name, int w, int h, const uint16_t *px)
+{
+    char path[1200];
+    uint32_t s = (uint32_t)key & (DUMPED_N - 1);
+    FILE *fp;
+    while (dumped[s] && dumped[s] != key)
+        s = (s + 1) & (DUMPED_N - 1);
+    if (dumped[s] == key || ndumped >= DUMPED_N / 2)
+        return;
+    dumped[s] = key;
+    ndumped++;
+    if (name)
+        snprintf(path, sizeof path, "%s/%s.png", dump3_dir, name);
+    else
+        snprintf(path, sizeof path, "%s/%016llx.png", dump_dir, (unsigned long long)key);
+    if ((fp = fopen(path, "rb")) != NULL) {
+        fclose(fp);
+        return;
+    }
+    if (texpack_write_png(path, w, h, px))
+        LOGI("texture dumped: %s (%dx%d)", path, w, h);
 }
 
 void texpack_dump(uint64_t key, int w, int h, const uint16_t *px)

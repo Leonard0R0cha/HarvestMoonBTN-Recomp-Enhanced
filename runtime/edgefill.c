@@ -35,6 +35,7 @@
 #include "psx.h"
 #include "psx_recomp.h"
 #include "gte.h"
+#include "gpu.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -244,20 +245,237 @@ static int outdoor(int kind) {
     return 0;
 }
 
+/* the area's identity: a hash of its n objects (table), their points and some of its data. Every area is
+ * loaded at the same place, so this tells them apart; the files of an authored extension are named by it. */
+static uint32_t area_hash_of(uint32_t table, uint32_t points, int n) {
+    uint32_t hash = 2166136261u;
+    for (uint32_t a = 0; a < 28u * (uint32_t)n; a += 4) hash = (hash ^ MEM_R32(table + a)) * 16777619u;
+    for (uint32_t a = 0; a < 8u * (uint32_t)n; a += 4) hash = (hash ^ MEM_R32(points + a)) * 16777619u;
+    uint32_t last = table + 28u * (uint32_t)(n - 1), verts = table + MEM_R32(last), prims = table + MEM_R32(last + 16);
+    for (uint32_t a = 0; a < 64; a += 4) hash = (hash ^ MEM_R32(verts + a) ^ MEM_R32(prims + a)) * 16777619u;
+    return hash;
+}
+
+/* ---- EF_EXPORT=<folder>: the area's whole model written out, to author an extension of it in Blender.
+ * Once per area (its hash), EXPORT_DELAY frames after it is first drawn (its textures are in VRAM by then),
+ * into <folder>, which must exist, as <hash>.json (everything, exact: the model's vertex pool, each polygon's
+ * vertices in the game's order, UVs, texture page, CLUT, blend, colours), <hash>.obj + <hash>.mtl (the same
+ * to look at: y down, game units, a quad's corners in the order 0 1 3 2 because the game's are a Z) and
+ * <hash>_t<tsb>_c<cba>.png (the 256 x 256 texels a polygon with that texture page and CLUT reads, from
+ * VRAM). Reads memory and VRAM only, so the game plays as before. Not part of any recording. */
+#define EXPORT_DELAY 60
+#define EXPORT_AREAS 64
+#define EXPORT_VERTS (1 << 18)
+
+typedef struct { int obj, nv, tex, ncol, tsb, cba, vi[4], uv[4][2]; uint32_t hdr; uint8_t col[4][3]; } XPoly;
+typedef struct { uint32_t addr; int idx; } XSlot;
+
+static const char *export_dir(void) {
+    static const char *dir;
+    static int read;
+    if (!read) { dir = getenv("EF_EXPORT"); if (dir && !*dir) dir = NULL; read = 1; }
+    return dir;
+}
+
+/* 1 on the frame this area is to be written: once per hash, EXPORT_DELAY calls after it was first seen */
+static int export_due(uint32_t hash) {
+    static uint32_t cur, done[EXPORT_AREAS];
+    static int calls, ndone;
+    if (hash != cur) { cur = hash; calls = 0; }
+    for (int i = 0; i < ndone; i++) if (done[i] == hash) return 0;
+    if (++calls < EXPORT_DELAY) return 0;
+    if (ndone < EXPORT_AREAS) done[ndone++] = hash;
+    return 1;
+}
+
+/* the 256 x 256 texels that texture page tsb shows through the palette at cba, as the GPU reads VRAM:
+ * a halfword is 4 (4-bit), 2 (8-bit) or 1 (15-bit) texels, the palette entry 0 is transparent */
+static void page_texels(const uint16_t *vr, int tsb, int cba, uint16_t *out) {
+    int depth = (tsb >> 7) & 3, px0 = (tsb & 15) * 64, py0 = ((tsb >> 4) & 1) * 256;
+    const uint16_t *pal = vr + (size_t)((cba >> 6) & 511) * 1024;
+    int cx = (cba & 63) * 16;
+    for (int y = 0; y < 256; y++) {
+        const uint16_t *row = vr + (size_t)((py0 + y) & 511) * 1024;
+        for (int x = 0; x < 256; x++) {
+            uint16_t t;
+            if (depth == 0) t = pal[(cx + ((row[(px0 + (x >> 2)) & 1023] >> (4 * (x & 3))) & 15)) & 1023];
+            else if (depth == 1) t = pal[(cx + ((row[(px0 + (x >> 1)) & 1023] >> (8 * (x & 1))) & 255)) & 1023];
+            else t = row[(px0 + x) & 1023];
+            out[y * 256 + x] = t;
+        }
+    }
+}
+
+static void area_export(const char *dir, uint32_t table, uint32_t points, int n, uint32_t hash, int kind) {
+    char path[1024];
+    int32_t total = 0;
+    for (int i = 0; i < n; i++) total += (int32_t)MEM_R32(table + 28u * (uint32_t)i + 20u);
+    if (total < 0 || total > 1000000) return;
+    XPoly *xp = calloc((size_t)total + 1, sizeof *xp);
+    XSlot *slots = calloc(2 * EXPORT_VERTS, sizeof *slots);
+    int16_t (*vert)[3] = malloc(EXPORT_VERTS * sizeof *vert);
+    if (!xp || !slots || !vert) { free(xp); free(slots); free(vert); return; }
+    int nx = 0, nvert = 0, unknown = 0, skipped = 0;
+
+    /* every polygon of every object (a cell of the grid), the shared vertex pool once */
+    for (int i = 0; i < n; i++) {
+        uint32_t obj = table + 28u * (uint32_t)i, verts = table + MEM_R32(obj), off = MEM_R32(obj + 16);
+        int32_t np = (int32_t)MEM_R32(obj + 20);
+        for (int j = 0; j < np; j++) {
+            uint32_t p = table + off, h = MEM_R32(p);
+            int vo[4], size = packet(h, vo);
+            if (!size) {                                   /* a kind of polygon the renderer's list lacks: the rest can't be walked */
+                static int told;
+                if (told++ < 8) LOGW("area export: object %d polygon %d has header %08x, kind unknown", i, j, h);
+                unknown += np - j;
+                break;
+            }
+            XPoly *q = &xp[nx];
+            int mode = (int)(h >> 24), tex = (mode & 4) != 0, gour = (mode & 0x10) != 0, nv = vo[3] >= 0 ? 4 : 3, ok = 1;
+            q->obj = i; q->hdr = h; q->nv = nv; q->tex = tex;
+            for (int k = 0; k < nv && ok; k++) {
+                uint32_t addr = verts + 8u * MEM_R16(p + (uint32_t)vo[k]);
+                uint32_t s = ((addr >> 3) * 2654435761u) % (2 * EXPORT_VERTS);
+                while (slots[s].addr && slots[s].addr != addr) s = (s + 1) % (2 * EXPORT_VERTS);
+                if (!slots[s].addr) {
+                    if (nvert >= EXPORT_VERTS) { ok = 0; break; }
+                    slots[s].addr = addr;
+                    slots[s].idx = nvert;
+                    for (int a = 0; a < 3; a++) vert[nvert][a] = (int16_t)MEM_R16(addr + 2u * (uint32_t)a);
+                    nvert++;
+                }
+                q->vi[k] = slots[s].idx;
+            }
+            if (!ok) { skipped++; off += (uint32_t)size; continue; }
+            /* textured: the corners' u, v words (4 bytes each, from +4: the CLUT after corner 0's u, v, the
+             * texture page after corner 1's), then the colours (one, or one a corner if gouraud), then the
+             * vertex numbers; untextured: the colours right after the header */
+            if (tex) {
+                for (int k = 0; k < nv; k++) { q->uv[k][0] = (int)MEM_R8(p + 4u + 4u * (uint32_t)k); q->uv[k][1] = (int)MEM_R8(p + 5u + 4u * (uint32_t)k); }
+                q->cba = (int)MEM_R16(p + 6u);
+                q->tsb = (int)MEM_R16(p + 10u);
+            }
+            q->ncol = gour ? nv : 1;
+            for (int k = 0; k < q->ncol; k++) {
+                uint32_t co = p + (tex ? 4u + 4u * (uint32_t)nv : 4u) + 4u * (uint32_t)k;
+                for (int a = 0; a < 3; a++) q->col[k][a] = (uint8_t)MEM_R8(co + (uint32_t)a);
+            }
+            nx++;
+            off += (uint32_t)size;
+        }
+    }
+
+    /* the textures the polygons read */
+    static uint16_t texels[256 * 256];
+    const uint16_t *vr = gpu_vram();
+    int ntex = 0, tex_tsb[512], tex_cba[512];
+    for (int i = 0; i < nx; i++) {
+        if (!xp[i].tex) continue;
+        int k = 0, key = xp[i].tsb & 0x1FF;
+        while (k < ntex && !(tex_tsb[k] == key && tex_cba[k] == xp[i].cba)) k++;
+        if (k == ntex && ntex < 512) { tex_tsb[ntex] = key; tex_cba[ntex] = xp[i].cba; ntex++; }
+    }
+    int pngs = 0;
+    for (int k = 0; k < ntex && vr; k++) {
+        page_texels(vr, tex_tsb[k], tex_cba[k], texels);
+        snprintf(path, sizeof path, "%s/%08x_t%03x_c%04x.png", dir, hash, tex_tsb[k], tex_cba[k]);
+        pngs += texpack_write_png(path, 256, 256, texels);
+    }
+
+    /* <hash>.json: exact integers, one polygon a line */
+    snprintf(path, sizeof path, "%s/%08x.json", dir, hash);
+    FILE *f = fopen(path, "w");
+    if (!f) { LOGW("area export: can't write %s (the folder must exist)", path); free(xp); free(slots); free(vert); return; }
+    fprintf(f, "{\"format\": \"hmbtn-area/1\", \"hash\": \"%08x\", \"kind\": %d, \"grid\": %d, \"unknown_polygons\": %d, \"skipped_polygons\": %d,\n", hash, kind, CELL, unknown, skipped);
+    fprintf(f, " \"note\": \"game units, y down; a polygon's vertices are in the game's order (a quad is a Z: 0 1 2 3, edges 0-1 1-3 3-2 2-0)\",\n \"points\": [");
+    for (int i = 0; i < n; i++)
+        fprintf(f, "%s[%d,%d,%d]", i ? "," : "", (int16_t)MEM_R16(points + 8u * (uint32_t)i), (int16_t)MEM_R16(points + 8u * (uint32_t)i + 2u), (int16_t)MEM_R16(points + 8u * (uint32_t)i + 4u));
+    fprintf(f, "],\n \"vertices\": [");
+    for (int i = 0; i < nvert; i++) fprintf(f, "%s[%d,%d,%d]", i ? "," : "", vert[i][0], vert[i][1], vert[i][2]);
+    fprintf(f, "],\n \"textures\": [");
+    for (int k = 0; k < ntex; k++)
+        fprintf(f, "%s\n  {\"tsb\": %d, \"cba\": %d, \"file\": \"%08x_t%03x_c%04x.png\", \"page\": [%d,%d], \"clut\": [%d,%d], \"bits\": %d}", k ? "," : "",
+                tex_tsb[k], tex_cba[k], hash, tex_tsb[k], tex_cba[k], (tex_tsb[k] & 15) * 64, ((tex_tsb[k] >> 4) & 1) * 256, (tex_cba[k] & 63) * 16, (tex_cba[k] >> 6) & 511,
+                (tex_tsb[k] >> 7 & 3) == 0 ? 4 : (tex_tsb[k] >> 7 & 3) == 1 ? 8 : 16);
+    fprintf(f, "],\n \"polys\": [");
+    for (int i = 0; i < nx; i++) {
+        const XPoly *q = &xp[i];
+        fprintf(f, "%s\n  {\"obj\": %d, \"mode\": %d, \"flag\": %d, \"v\": [", i ? "," : "", q->obj, (int)(q->hdr >> 24), (int)((q->hdr >> 16) & 0xFF));
+        for (int k = 0; k < q->nv; k++) fprintf(f, "%s%d", k ? "," : "", q->vi[k]);
+        fprintf(f, "], \"rgb\": [");
+        for (int k = 0; k < q->ncol; k++) fprintf(f, "%s[%d,%d,%d]", k ? "," : "", q->col[k][0], q->col[k][1], q->col[k][2]);
+        fprintf(f, "]");
+        if (q->tex) {
+            fprintf(f, ", \"uv\": [");
+            for (int k = 0; k < q->nv; k++) fprintf(f, "%s[%d,%d]", k ? "," : "", q->uv[k][0], q->uv[k][1]);
+            fprintf(f, "], \"tsb\": %d, \"cba\": %d, \"abr\": %d, \"semi\": %d", q->tsb, q->cba, (q->tsb >> 5) & 3, (int)((q->hdr >> 25) & 1));
+        }
+        fprintf(f, "}");
+    }
+    fprintf(f, "\n ]}\n");
+    fclose(f);
+
+    /* <hash>.mtl and <hash>.obj, to look at */
+    snprintf(path, sizeof path, "%s/%08x.mtl", dir, hash);
+    if ((f = fopen(path, "w")) != NULL) {
+        for (int k = 0; k < ntex; k++)
+            fprintf(f, "newmtl t%03x_c%04x\nKd 1 1 1\nmap_Kd %08x_t%03x_c%04x.png\nmap_d %08x_t%03x_c%04x.png\n\n", tex_tsb[k], tex_cba[k], hash, tex_tsb[k], tex_cba[k], hash, tex_tsb[k], tex_cba[k]);
+        static uint32_t seen[4096];
+        int nseen = 0;
+        for (int i = 0; i < nx; i++) {
+            if (xp[i].tex) continue;
+            uint32_t col = (uint32_t)xp[i].col[0][0] << 16 | (uint32_t)xp[i].col[0][1] << 8 | xp[i].col[0][2];
+            int k = 0;
+            while (k < nseen && seen[k] != col) k++;
+            if (k < nseen || nseen >= 4096) continue;
+            seen[nseen++] = col;
+            fprintf(f, "newmtl c%06x\nKd %.3f %.3f %.3f\n\n", col, xp[i].col[0][0] / 255.0, xp[i].col[0][1] / 255.0, xp[i].col[0][2] / 255.0);
+        }
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/%08x.obj", dir, hash);
+    if ((f = fopen(path, "w")) != NULL) {
+        fprintf(f, "# area kind %d, hash %08x: %d objects, %d vertices, %d polygons (%d of unknown kinds)\n# game units, y down; <hash>.json is the exact version\nmtllib %08x.mtl\n", kind, hash, n, nvert, nx, unknown, hash);
+        for (int i = 0; i < nvert; i++) fprintf(f, "v %d %d %d\n", vert[i][0], vert[i][1], vert[i][2]);
+        static const int zorder[4] = {0, 1, 3, 2};
+        int vt = 0, cur = -1;
+        for (int i = 0; i < nx; i++) {
+            const XPoly *q = &xp[i];
+            if (q->obj != cur) {
+                cur = q->obj;
+                fprintf(f, "o cell_%d_%d_%d\n", cur, (int16_t)MEM_R16(points + 8u * (uint32_t)cur), (int16_t)MEM_R16(points + 8u * (uint32_t)cur + 4u));
+            }
+            if (q->tex) {
+                fprintf(f, "usemtl t%03x_c%04x\n", q->tsb & 0x1FF, q->cba);
+                for (int k = 0; k < q->nv; k++) fprintf(f, "vt %.6f %.6f\n", q->uv[k][0] / 256.0, 1.0 - q->uv[k][1] / 256.0);
+            } else
+                fprintf(f, "usemtl c%06x\n", (uint32_t)q->col[0][0] << 16 | (uint32_t)q->col[0][1] << 8 | q->col[0][2]);
+            fprintf(f, "f");
+            for (int k = 0; k < q->nv; k++) {
+                int m = q->nv == 4 ? zorder[k] : k;
+                if (q->tex) fprintf(f, " %d/%d", q->vi[m] + 1, vt + m + 1);
+                else fprintf(f, " %d", q->vi[m] + 1);
+            }
+            fprintf(f, "\n");
+            if (q->tex) vt += q->nv;
+        }
+        fclose(f);
+    }
+    LOGI("area export: kind %d hash %08x: %d objects, %d vertices, %d polygons (%d unknown, %d skipped), %d textures -> %s", kind, hash, n, nvert, nx, unknown, skipped, pngs, dir);
+    free(xp); free(slots); free(vert);
+}
+
 void edge_fill(CPU *c) {
-    if (!g_cfg.edgefill || !g_cfg.ws_w || g_view2_run || !outdoor((int16_t)MEM_R16(AREA_KIND))) return;
+    const char *dir = export_dir();
+    if ((!(g_cfg.edgefill && g_cfg.ws_w) && !dir) || g_view2_run || !outdoor((int16_t)MEM_R16(AREA_KIND))) return;
     uint32_t tmd = c->r[19], table = tmd + 12u;               /* s3: the TMD */
     int32_t n = (int32_t)MEM_R32(tmd + 8u);
     if (n <= 0 || n > 4096) return;
     uint32_t points = c->r[16] - 8u * (uint32_t)n;           /* s0 walked past the objects' points */
 
-    uint32_t hash = 2166136261u;
-    for (uint32_t a = 0; a < 28u * (uint32_t)n; a += 4) hash = (hash ^ MEM_R32(table + a)) * 16777619u;
-    for (uint32_t a = 0; a < 8u * (uint32_t)n; a += 4) hash = (hash ^ MEM_R32(points + a)) * 16777619u;
-    {
-        uint32_t last = table + 28u * (uint32_t)(n - 1), verts = table + MEM_R32(last), prims = table + MEM_R32(last + 16);
-        for (uint32_t a = 0; a < 64; a += 4) hash = (hash ^ MEM_R32(verts + a) ^ MEM_R32(prims + a)) * 16777619u;
-    }
+    uint32_t hash = area_hash_of(table, points, n);
+    if (dir && export_due(hash)) area_export(dir, table, points, n, hash, (int16_t)MEM_R16(AREA_KIND));
+    if (!g_cfg.edgefill || !g_cfg.ws_w) return;
     if (hash != area_hash || n != area_n) { build(table, points, n); area_hash = hash; area_n = n; }
 
     View v;
