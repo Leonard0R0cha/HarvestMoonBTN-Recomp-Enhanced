@@ -432,6 +432,8 @@ def fences(steep, verts, out, edges0, log=print):
         # the stretch is as long as its panels go (a post at its far end is the next stretch's first)
         panels = sorted((f for f in group if span(f) >= 200), key=far)
         # ... and a whole number of the texture's periods (the panels often alternate: post, other post, ...)
+        if not panels:
+            continue        # only posts or short bits: nothing to repeat
         sig = [tuple(f["uv"]) for f in panels]
         per = next((m for m in range(1, len(sig) + 1) if all(sig[i] == sig[i + m] for i in range(len(sig) - m))), len(sig))
         m = len(sig) // per * per       # whole periods; the copy starts one panel short of that: the texture's post
