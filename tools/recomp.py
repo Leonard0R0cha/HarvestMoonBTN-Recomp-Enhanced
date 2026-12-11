@@ -854,6 +854,10 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x800F3EF0] = 'ship_bin_basket_in();'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7AA0] = 'if (pile_amount_input(c)) { R[2] = 0; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F7094] = 'if (pile_amount_number(c)) return;'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800F87AC] = 'pile_amount_draw(c);'
+# ... and in the rucksack's window (Triangle; site hooks run after their instruction): its buttons
+# read next (800FAE2C, a0 the pad), its frame done (800FB094), its places drawn (800FAD84)
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800FAE2C: 'pile_window_input(c);', 0x800FB094: 'pile_window_restore();',
+                                     0x800FAD84: 'pile_window_draw(c);'})
 MODULE_TEXT_HOOKS = {'saveload': (0x8001AC10, 'R[6] = memcard_text(R[6]);')}
 
 

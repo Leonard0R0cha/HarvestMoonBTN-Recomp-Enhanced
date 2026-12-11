@@ -459,7 +459,7 @@ plays. All are off by default; in online co-op the host's choice counts.
 | `staminabar` | Stamina under the clock: a window under the clock shows your stamina (S) and tiredness (F), which the game never shows |
 | `bulkfood` | Buy food in bulk: at a shop shelf you choose how many: one stays in your hands, the rest go to the rucksack and then the fridge |
 | `bagstack` | Items pile up in the rucksack: up to 99 of the same item in one place, as in the cabinet and the fridge. R2 puts what you hold on its pile and takes them out one at a time; from the cabinet or the fridge a pile comes whole. The piles are saved as they are: put them away before turning this off (without it, what leaves a pile through your hands counts as one) |
-| `pileamount` | With `bagstack`: X on a pile held in the cabinet or the fridge asks how many go (to the rucksack, back to the storage or to another place of the rucksack). Up / down one more or less, right / left ten, X moves them, Circle goes back; the numbers show what each place will hold. |
+| `pileamount` | With `bagstack`: X on a pile held in the cabinet, the fridge, the shipping bin or the rucksack's window (Triangle) asks how many go (to the rucksack, back to the storage or to another place of the rucksack). Up / down one more or less, right / left ten, X moves them, Circle goes back; the numbers show what each place will hold. |
 
 Two bugs of the original are always fixed: the farm score now reaches 100% (Power Berries and
 the Mystic Berry were never counted), and the hothouse eggplant has the right colours when carried.
