@@ -353,11 +353,27 @@ def main():
     ap.add_argument("--reach", type=int, default=7000)
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
+    ap.add_argument("--copy", action="append", default=[], metavar="POLY:DX:DZ",
+                    help="also a copy of the original polygon number POLY (its index in the json) moved by DX, DZ: fills a hole the "
+                         "original has (under a bridge, seen only from some angles); e.g. --copy 474:-800:0")
     a = ap.parse_args()
     d, V, faces = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
     verts, out = build(ground, a.reach, a.budget, folder=os.path.dirname(os.path.abspath(a.json)), hash_hex=d["hash"])
+    vkey = {v: i for i, v in enumerate(verts)}
+    for spec in a.copy:
+        n, dx, dz = (int(x) for x in spec.split(":"))
+        q = d["polys"][n]
+        pts = [(V[i][0] + dx, V[i][1], V[i][2] + dz) for i in q["v"]]
+        order = [0, 1, 3, 2] if len(pts) == 4 else [0, 1, 2]
+        rgb = [tuple(c) for c in q["rgb"]] * (len(pts) if len(q["rgb"]) == 1 else 1)
+        for tri in ((0, 1, 2), (0, 2, 3)) if len(pts) == 4 else ((0, 1, 2),):
+            cs = [order[k] for k in tri]
+            for c in cs:
+                vkey.setdefault(pts[c], len(verts)) == len(verts) and verts.append(pts[c])
+            out.append({"hdr": 0x35 << 24 | (1 << 16) | (q["lo"] if "lo" in q else 0) | (q["mode"] & 2) << 24, "v": [vkey[pts[c]] for c in cs],
+                        "uv": [tuple(q["uv"][c]) for c in cs], "rgb": [rgb[c] for c in cs], "tsb": q["tsb"], "cba": q["cba"], "ring": 0})
     os.makedirs(os.path.dirname(os.path.abspath(a.hmx)), exist_ok=True)
     open(a.hmx, "wb").write(hm.pack_hmx(int(d["hash"], 16), verts, out))
     print("wrote %d polygons, %d vertices to %s" % (len(out), len(verts), a.hmx))
