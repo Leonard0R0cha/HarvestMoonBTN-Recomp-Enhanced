@@ -26,8 +26,8 @@ import hmbtn_area as hm  # noqa: E402
 BUCKET = 400
 SLOPE_MAX = 0.3        # |dy / dxz| the height may go on at
 MITER_MAX = 1.8
-W_MIN, W_MAX = 160, 1600
-GROW = 1.5
+W_MIN, W_MAX = 160, 800
+GROW = 1.2
 SMOOTH = 2
 
 
@@ -274,7 +274,7 @@ def main():
     ap.add_argument("json")
     ap.add_argument("hmx")
     ap.add_argument("--reach", type=int, default=7000)
-    ap.add_argument("--budget", type=int, default=4000)
+    ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
     a = ap.parse_args()
     d, V, faces = load(a.json)
