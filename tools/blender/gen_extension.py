@@ -576,6 +576,7 @@ def main():
     ap.add_argument("--sliver", type=float, default=0, help="drop ring faces whose longest edge squared is over this many times their area (a spike; try 12)")
     ap.add_argument("--fold-walls", action="store_true", help="drop ring faces lying over a steep face's footprint (a rock slope), as over ground")
     ap.add_argument("--extrude", action="append", default=[], metavar="X0:X1:Z0:Z1:DX:DZ:N", help="the polygons whose middle is in this box, copied N times, each shifted by DX, DZ more: goes on a stretch the original cuts off (a cliff stair)")
+    ap.add_argument("--black-max", type=float, default=0, metavar="F", help="the triangles whose texture is this share (0..1; try 0.5) or more black or transparent (a cave-dark rock face: seen at the edge a black triangle) take the texture of the nearest other triangle instead")
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
     ap.add_argument("--no-fences", action="store_true", help="do not carry fences, walls and hedges at the edge outward")
@@ -621,11 +622,44 @@ def main():
                     vkey.setdefault(lp[k], len(verts)) == len(verts) and verts.append(lp[k])
                 out.append({"hdr": hdr, "v": [vkey[lp[k]] for k in tri], "uv": [luv[k] for k in tri], "rgb": [lrgb[k] for k in tri],
                             "tsb": f["tsb"], "cba": f["cba"], "ring": 0})
+    if a.black_max:
+        out = retexture_black(out, verts, os.path.dirname(os.path.abspath(a.json)), d["hash"], a.black_max)
     os.makedirs(os.path.dirname(os.path.abspath(a.hmx)), exist_ok=True)
     open(a.hmx, "wb").write(hm.pack_hmx(int(d["hash"], 16), verts, out))
     print("wrote %d polygons, %d vertices to %s" % (len(out), len(verts), a.hmx))
     if a.preview:
         preview(a.preview, d, ground, verts, out)
+
+
+def retexture_black(out, verts, folder, hash_hex, limit):
+    """--black-max: a triangle whose texels (over its own uv area) are `limit` or more black or transparent gets the texture and colours of the nearest triangle that is not."""
+    from PIL import Image
+    import numpy as np
+    imgs, black = {}, []
+    for f in out:
+        key = (f["tsb"], f["cba"])
+        if key not in imgs:
+            path = os.path.join(folder, "%s_t%03x_c%04x.png" % (hash_hex, key[0], key[1]))
+            imgs[key] = np.array(Image.open(path).convert("RGBA")) if os.path.exists(path) else None
+        a = imgs[key]
+        (x0, y0), (x1, y1), (x2, y2) = f["uv"][:3]
+        den = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+        if a is None or den == 0:
+            black.append(False); continue
+        xs, ys = np.meshgrid(np.arange(min(x0, x1, x2), max(x0, x1, x2) + 1), np.arange(min(y0, y1, y2), max(y0, y1, y2) + 1))
+        l0 = ((y1 - y2) * (xs - x2) + (x2 - x1) * (ys - y2)) / den
+        l1 = ((y2 - y0) * (xs - x2) + (x0 - x2) * (ys - y2)) / den
+        m = (l0 >= -0.01) & (l1 >= -0.01) & (l0 + l1 <= 1.01) & (xs < a.shape[1]) & (ys < a.shape[0])
+        px = a[ys[m].astype(int), xs[m].astype(int)]
+        black.append(bool(len(px)) and ((px[:, 3] == 0) | (px[:, :3].max(axis=1) == 0)).mean() >= limit)
+    cen = np.array([np.mean([verts[i] for i in f["v"]], axis=0) for f in out])
+    good = [i for i, b in enumerate(black) if not b]
+    for i, b in enumerate(black):
+        if b and good:
+            g = out[good[int(np.argmin(((cen[good] - cen[i]) ** 2).sum(axis=1)))]]
+            out[i].update(tsb=g["tsb"], cba=g["cba"], uv=list(g["uv"]), rgb=list(g["rgb"]))
+    print("--black-max: %d of %d triangles retextured" % (sum(black), len(out)))
+    return out
 
 
 def preview(path, d, ground, verts, out):
