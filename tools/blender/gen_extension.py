@@ -136,7 +136,7 @@ def load(path):
         if len(rgb) < len(pts):
             rgb = rgb * len(pts)
         (steep if abs(n[1]) / nl < 0.7 else faces).append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
-                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop})
+                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop, "obj": p.get("obj")})
     return d, V, faces, steep
 
 
@@ -378,6 +378,7 @@ FENCE_H = 450          # steep faces at most this tall (a fence, a low wall, a h
 FENCE_NEAR = 150       # ... when they come this near the ground's outer edge
 FENCE_TUBE = 130       # a fence's faces: this near its axis (the posts, rails and panels of one fence)
 FENCE_REACH = 5500
+FENCE_DEPTH = 450      # an object's other faces (a hedge's top and back) this far from the axis go on with the fence
 FENCE_GAP = 500        # ... and so far along it, until there is a gap this wide
 
 
@@ -410,12 +411,13 @@ def seg_dist(p, a, b):
     return math.hypot(p[0] - a[0] - t * ex, p[2] - a[2] - t * ez)
 
 
-def fences(steep, verts, out, edges0, log=print):
+def fences(steep, verts, out, edges0, tops=(), log=print):
     """Fences, walls and hedges that run into the ground's outer edge go on past it: the stretch inside, repeated
     outward end to end (shifted by its own length, so the panels and posts keep their pattern and spacing, and
     the faces their sides), with the height of the extension's ground. Houses, lamp posts and trees do not touch the edge, or
     are not low: they are left. Returns [(corners xyz, source face)]."""
     he = Heights()
+    taken = set()
     for f in out:
         he.add(tuple(verts[i] for i in f["v"]))
     cand = []
@@ -425,6 +427,8 @@ def fences(steep, verts, out, edges0, log=print):
             continue
         f["c"] = (sum(p[0] for p in f["pts"]) / len(f["pts"]), sum(p[2] for p in f["pts"]) / len(f["pts"]))
         cand.append(f)
+    for f in tops:
+        f["c"] = (sum(p[0] for p in f["pts"]) / len(f["pts"]), sum(p[2] for p in f["pts"]) / len(f["pts"]))
     axes = []                                      # (crossing point c, outward n)
     for a, b, n in edges0:
         for f in cand:
@@ -477,6 +481,13 @@ def fences(steep, verts, out, edges0, log=print):
         if odd and odd >= len(panels) - 2:      # only at the far end: a wall of many textures is not a fence with an end piece
             run = min(run, far(panels[odd - 1]))
         group = [f for f in group if far(f) <= run + 1 and (span(f) >= 200 or -dot((f["c"][0] - c[0], f["c"][1] - c[1]), n) < run)]
+        # a hedge or a planter is more than its sides: the faces of the same object (its top, its back) over that stretch
+        # go on with it. They are the ones the ground filter dropped (they have ground lower under them).
+        objs = {f["obj"] for f in group if f.get("obj") is not None}
+        for f in tops:
+            if f["obj"] in objs and id(f) not in taken and 0 < far(f) <= run + 1 and abs(dot((f["c"][0] - c[0], f["c"][1] - c[1]), t)) <= FENCE_DEPTH \
+                    and max(p[1] for p in f["pts"]) - min(p[1] for p in f["pts"]) <= FENCE_H:
+                taken.add(id(f)); group.append(f)
         log("fence at (%d, %d) outward (%.2f, %.2f): %d faces over %d units" % (c[0], c[1], n[0], n[1], len(group), reach))
         # the extension's ground at the edge: the fence rises or falls with it from there. Sampled 3 units beside the axis: a
         # kerb stands exactly on a step of the ground, and which side the lookup found would shift it by the step's height
@@ -523,7 +534,8 @@ def main():
             out.append({"hdr": 0x35 << 24 | (1 << 16) | (q["lo"] if "lo" in q else 0) | (q["mode"] & 2) << 24, "v": [vkey[pts[c]] for c in cs],
                         "uv": [tuple(q["uv"][c]) for c in cs], "rgb": [rgb[c] for c in cs], "tsb": q["tsb"], "cba": q["cba"], "ring": 0})
     if not a.no_fences:
-        for pts, f in fences(steep, verts, out, edges0):
+        gid = {id(f) for f in ground}
+        for pts, f in fences(steep, verts, out, edges0, [f for f in faces if id(f) not in gid]):
             loop = f["loop"]
             lp = [pts[k] for k in loop]; luv = [f["uv"][k] for k in loop]; lrgb = [f["rgb"][k] for k in loop]
             hdr = 0x35 << 24 | (1 << 16) | (f["hdr"] & 0xFFFF) | (f["hdr"] >> 24 & 2) << 24
