@@ -120,6 +120,7 @@ GROUND_SLOPE = 0.7     # a face is ground when its normal's y is at least this s
 GROUND_SHARE = 0.7
 TEX_RULE = False       # --ground-tex: the lower threshold only for faces whose texture the flat ground uses
 SLIVER = 0            # --sliver K: a ring face whose longest edge squared is over K times its area is dropped (a spike over a rock face)
+EXTRUDE = []           # --extrude: [(x0, x1, z0, z1, dx, dz, n)]
 FOLD_WALLS = False     # --fold-walls: a ring face over a steep face's footprint (a rock slope) is dropped too
 WALL_NEAR = 0          # --wall-skip N: no ground carried outward from an edge with a steep face this near (xz) outside
 
@@ -127,6 +128,20 @@ WALL_NEAR = 0          # --wall-skip N: no ground carried outward from an edge w
 def load(path):
     d = json.load(open(path))
     V = [tuple(v) for v in d["vertices"]]
+    # a stretch the original cuts off (a cliff stair that just stops at the map's edge): the polygons in a box, again and
+    # again shifted, as one more stretch of the same
+    for x0, x1, z0, z1, dx, dz, n in EXTRUDE:
+        src = [q for q in d["polys"] if "uv" in q and x0 <= sum(V[i][0] for i in q["v"]) / len(q["v"]) < x1
+               and z0 <= sum(V[i][2] for i in q["v"]) / len(q["v"]) < z1]
+        for k in range(1, n + 1):
+            for q in src:
+                c = dict(q)
+                c["xcopy"] = True
+                c["v"] = []
+                for i in q["v"]:
+                    V.append((V[i][0] + dx * k, V[i][1], V[i][2] + dz * k))
+                    c["v"].append(len(V) - 1)
+                d["polys"].append(c)
     faces, steep, rows = [], [], []
     for p in d["polys"]:
         if "uv" not in p:
@@ -145,7 +160,7 @@ def load(path):
         if len(rgb) < len(pts):
             rgb = rgb * len(pts)
         rows.append((abs(n[1]) / nl, {"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
-                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop, "obj": p.get("obj")}))
+                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop, "obj": p.get("obj"), "xcopy": p.get("xcopy")}))
     # the textures the flat ground uses (most of their faces up to 45 degrees)
     cnt = defaultdict(lambda: [0, 0])
     for share, f in rows:
@@ -548,7 +563,7 @@ def fences(steep, verts, out, edges0, tops=(), log=print):
 
 
 def main():
-    global GROUND_SLOPE, FENCE_H, SLOPE_MAX, TEX_RULE, WALL_NEAR, SLIVER, FOLD_WALLS
+    global GROUND_SLOPE, FENCE_H, SLOPE_MAX, TEX_RULE, WALL_NEAR, SLIVER, FOLD_WALLS, EXTRUDE
     ap = argparse.ArgumentParser()
     ap.add_argument("json")
     ap.add_argument("hmx")
@@ -560,6 +575,7 @@ def main():
     ap.add_argument("--wall-skip", type=int, default=0, metavar="UNITS", help="carry no ground out from an edge with a steep face (rock) this near outside it")
     ap.add_argument("--sliver", type=float, default=0, help="drop ring faces whose longest edge squared is over this many times their area (a spike; try 12)")
     ap.add_argument("--fold-walls", action="store_true", help="drop ring faces lying over a steep face's footprint (a rock slope), as over ground")
+    ap.add_argument("--extrude", action="append", default=[], metavar="X0:X1:Z0:Z1:DX:DZ:N", help="the polygons whose middle is in this box, copied N times, each shifted by DX, DZ more: goes on a stretch the original cuts off (a cliff stair)")
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
     ap.add_argument("--no-fences", action="store_true", help="do not carry fences, walls and hedges at the edge outward")
@@ -574,6 +590,7 @@ def main():
     WALL_NEAR = a.wall_skip
     SLIVER = a.sliver
     FOLD_WALLS = a.fold_walls
+    EXTRUDE = [tuple(int(x) for x in e.split(":")) for e in a.extrude]
     d, V, faces, steep = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
@@ -591,9 +608,11 @@ def main():
                 vkey.setdefault(pts[c], len(verts)) == len(verts) and verts.append(pts[c])
             out.append({"hdr": 0x35 << 24 | (1 << 16) | (q["lo"] if "lo" in q else 0) | (q["mode"] & 2) << 24, "v": [vkey[pts[c]] for c in cs],
                         "uv": [tuple(q["uv"][c]) for c in cs], "rgb": [rgb[c] for c in cs], "tsb": q["tsb"], "cba": q["cba"], "ring": 0})
-    if not a.no_fences:
+    if not a.no_fences or EXTRUDE:
         gid = {id(f) for f in ground}
-        for pts, f in fences(steep, verts, out, edges0, [f for f in faces if id(f) not in gid]):
+        made = [] if a.no_fences else fences(steep, verts, out, edges0, [f for f in faces if id(f) not in gid])
+        made += [(f["pts"], f) for f in faces + steep if f.get("xcopy")]
+        for pts, f in made:
             loop = f["loop"]
             lp = [pts[k] for k in loop]; luv = [f["uv"][k] for k in loop]; lrgb = [f["rgb"][k] for k in loop]
             hdr = 0x35 << 24 | (1 << 16) | (f["hdr"] & 0xFFFF) | (f["hdr"] >> 24 & 2) << 24
