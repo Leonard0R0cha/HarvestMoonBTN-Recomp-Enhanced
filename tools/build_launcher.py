@@ -35,12 +35,12 @@ def script_imports():
 
 def version_file(work):
     """the exe's Windows version information (Properties > Details, Task Manager): product, description, the
-    launcher's VERSION and the licence's copyright line. An exe with none, around PyInstaller's bootloader,
+    launcher's VERSION and the licence's copyright lines. An exe with none, around PyInstaller's bootloader,
     is what antivirus machine learning takes for malware"""
     with open(os.path.join(TPL, 'launcher.pyw'), encoding='utf-8') as f:
         version = re.search(r"^VERSION = '([0-9.]+)'", f.read(), re.M).group(1)
     with open(os.path.join(ROOT, 'LICENSE'), encoding='utf-8') as f:
-        copyright = next(line.strip() for line in f if line.startswith('Copyright'))
+        copyright = '; '.join(line.strip() for line in f if line.startswith('Copyright'))   # all of them
     nums = tuple((list(map(int, version.split('.'))) + [0, 0, 0])[:4])
     strings = [('CompanyName', 'HMBTN ReFarmed'),
                ('FileDescription', 'Harvest Moon: Back to Nature launcher (HMBTN ReFarmed)'),
@@ -66,6 +66,7 @@ def main():
     shutil.copytree(os.path.join(ROOT, 'runtime'), os.path.join(src, 'runtime'), ignore=skip)
     shutil.copytree(TPL, os.path.join(src, 'dist-template'), ignore=skip)
     shutil.copy2(os.path.join(ROOT, 'build.py'), src)
+    shutil.copy2(os.path.join(ROOT, 'LICENSE'), src)      # MIT: its notice goes with every copy of the code
     hidden = [arg for m in script_imports() for arg in ('--hidden-import', m)]
     os.makedirs(work, exist_ok=True)
     info = ['--version-file', version_file(work)] if os.name == 'nt' else []

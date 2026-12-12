@@ -2,7 +2,7 @@
 
 What was added on top of the original-accurate renderer, how it works, and what was learned
 about the game along the way. All of it is optional (see the `[video]` settings in the
-[README](../README.md#configuration) or the launcher), and apart from widescreen and precise
+[README](../README.md#configuration) or the launcher), and apart from widescreen (with its edge fill) and precise
 culling none of it changes what the game itself sees: with every other option on, RAM and VRAM stay
 bit-identical to a plain run (checked at several frames of a recorded play session).
 
@@ -18,6 +18,8 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `perspective = 1` | perspective-correct textures (no warping on large polygons) | pgxp |
 | `truecolor = 0` | shading in the console's 15-bit colour, in steps (on: 8 bits a channel, smooth; see "True colour" below) | upscale 2+ |
 | `widescreen = 16:9` | wider 3D view (also `16:10`, `21:9`) | upscale 2+ for 2D objects |
+| `edgefill = 0` | turns off the ground carried on past the edge of the area (on with widescreen): black corners there | widescreen |
+| `mapext = 0` | no extension of the ground past the area's edge but the repeated ground of `edgefill`: neither the one the game makes of the area itself nor hand-made ones (`textures/maps/<id>.hmx`, see below); recordings and co-op carry it | widescreen |
 | `scaling = sharp-bilinear` | sharp pixels that stay even at any window size | |
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
 | `portraits = 1` | Dialogue portraits drawn with redrawn images from `textures/portraits/`, on and off apart from `texturepack` | upscale 2+ |
@@ -352,6 +354,27 @@ A hook on the two loads of the side angles (8001D45C, 8001D4A4) widens them so t
 tangent grows like the view (−108 → −143 for 16:9). The polygons' own screen test (8001D21C)
 is loose (x −20…398) and works on squeezed coordinates, so it needs nothing.
 
+**Finding: black triangles at the top, bottom and corners (mountain).** On the mountain areas,
+black wedges were cut into the cliffs at the top corners, along the top edge
+and in a bottom corner, only with widescreen. It is the same part test (8001C1C0) as above, not
+the extension, the polygon test, the GPU's size limit or the back-face cull (each ruled out by
+counting; forcing the test to pass removed every wedge). The side planes are widened but the top
+and bottom ones are not, and a part there is a cell of 1600 units whose polygons reach well past
+its centre point, so a cell whose centre is just outside a plane while most of it is in view is
+dropped whole. On a flat field that is a thin strip; on a cliff it is a triangle. `edge_fill`
+now runs `wide_parts` first: it takes the bounding box of each part (from the model, once per
+area), keeps the parts whose box is not wholly outside any of the four planes, asks the game's
+own test about each and, for the ones it dropped, draws through the game's own part routine the
+polygons that are in the picture (the extension's `in_view` test), one at a time. Only the
+primitive buffer and ordering table change, no game state. `EF_NO_PARTS=1` turns it off,
+`EF_DEBUG_PARTS=1` logs how many it added. Without widescreen nothing runs.
+
+The first version drew whole parts and made new black triangles in the town streets: the
+primitive buffer is 96000 bytes a frame, the game's own drawing there already takes about 70000,
+whole parts took the rest, and the extension past the edge (drawn after) found no room. So the
+polygons are chosen one by one (62 instead of about 275 in the frame that failed) and 8000 bytes
+(`PARTS_LEAVE`) stay for the extension.
+
 **Finding: field objects popping in at the top corners.** On the farm, weeds, rocks and
 branches in the top corners of the wider view appeared and disappeared as the view moved. The
 farm's field object loop (800D93C8) draws only the tiles within 3600 units of the view's centre
@@ -383,11 +406,46 @@ so a save state made before works the same. In 8 scripted walks around the summi
 the clear colour is left in the upper half of the sides; with Vulkan the time is the same, and
 the CPU renderer at x4 takes 2–3% longer there, for the corners it now draws.
 
-What remains black at the sides is the edge of the map (past the town wall, beyond the
-ground at the farm exit), which a 4:3 camera never shows; the black areas stay the same with
-the side planes opened all the way. The game draws more, but it doesn't slow down: it flips
-the same number of frames (30 per second) at 4:3, 16:9 and 21:9 on the farm and through the
-village tour.
+The game draws more, but it doesn't slow down: it flips the same number of frames (30 per
+second) at 4:3, 16:9 and 21:9 on the farm and through the village tour.
+
+**Finding: black corners where the area ends.** What remained black at the sides (besides the
+summit's sky, above) was the edge of the area (the farm's south bank, the road from the farm, the
+town's ends), which a 4:3 camera never shows: the camera stops where a 4:3 view stays inside the
+area. It isn't culling: with the parts'
+test (8001C1C0) always passing, the black pixels are the same, one for one. The area's ground is
+one model (80128818) whose objects are the cells of a grid of 1600 (x, z), and past the last cell
+there is nothing to draw.
+
+**Fix: the ground carried on (`edgefill`, on with widescreen; runtime/edgefill.c).** Once the
+model renderer has drawn the area (a site hook before its last call, 8001C194), the ground of
+each column of cells at the edge is drawn again outside it, one, two, ... cells out (and
+diagonally from the corners), where the area has no ground of its own: through the game's own
+object renderer 8001C37C, one polygon at a time, with the GTE translation moved by the shift, so
+the copies are sorted, PGXP-precise, depth-tested and get in-between pictures like the rest.
+- Ground is a polygon at most 45° steep, with no such polygon under its middle and at most 600
+  above the column's lowest: grass, roads, water and banks, not walls, fences, lamp posts, hedge
+  tops or roofs (a first try copying whole cells repeated lamps, hedges and a house). Worked out
+  once per area, which is known by a hash of its objects (every area loads at the same address).
+- A copy is raised or lowered by the rise across its column (up to 400 a cell), so it meets a raised
+  edge, such as the bank along the farm's south side, instead of leaving a black step under it.
+- Only copies whose box can be in the widened picture, one per spot of the grid, nearest first.
+- The game's primitive buffer (96,000 bytes a frame, at +292 of the drawing set *8005E3C0, next
+  free byte at +280) has no check of its own: the copies stop 16,000 bytes short of its end. The
+  area takes 27 to 52 KB, and the rest of the frame only a few hundred bytes (sprites and the HUD
+  are built elsewhere).
+- Only in the open-air areas (the area's kind, 800A0466: the farm, the road from it, the village
+  and the Poultry Farm, the way up the mountain, the town's streets, Rose Square): copies of a
+  room's floor would show outside its walls. Areas not seen yet are left as they were.
+- No game time is counted, and the registers, the GTE, the polygon count (gp+628) and the stack
+  words it uses are put back: only the primitive buffer and the ordering table differ, so the
+  game plays the same (a replay with it stays in step, the 4:3 middle of the picture unchanged),
+  but recordings and co-op carry `edgefill`, and recordings made before it replay without it.
+
+Replaying a 21:9 recording through the farm, the road, the village, Rose Square and the town at
+upscale 4: outdoor pictures with black at the sides went from 82 of 148 to 27, and the black share
+of the side strips from 2% to 0.2%. What's left is a hole inside a cell (the town's east end has
+ground on part of a cell only) and slivers.
 
 ## Frame interpolation (in-between pictures)
 
@@ -867,3 +925,61 @@ upscale 4, 8192×4096 with ssaa) took half of the time above before.
   after (the scenery moves halfway); speed was measured with replays paced in real time from a
   given frame, since an unthrottled replay never leaves the game idle and hides when pictures
   are due.
+
+### Ground past the edge made from the area itself (`mapext`, with widescreen)
+
+With `mapext` (on by default, with widescreen) every outdoor area gets an extension of its ground past the edge, in
+this order (the first that exists wins; `edgefill`'s repeated ground is drawn when there is none):
+
+1. an authored `textures/maps/<id>.hmx` (below);
+2. the extension the game makes itself (`runtime/mapgen.c`, a port of `tools/blender/gen_extension.py` and
+   `gen_backdrop.py`): from the ground model that is in memory when the area is drawn, with the per-area options those
+   scripts were run with (`opts_for`: the farm's copied pieces, the way up the mountain's steep slopes and extruded
+   banks, the summit's far hills, the lumberjack's wood's leaves left out). Nothing derived from the game is stored or
+   shipped: it is made again each time an area is entered, on its first draw, and once more 60 calls later in case
+   the two passes that read textures (grass unification, black keying) saw VRAM before its textures were in: if the
+   second result differs it replaces the first (the log says so; on the areas replayed it never did, the two are
+   byte for byte the same). If it fails or is too big (`MG_MAX_POLYS`, 20000 polygons) the repeated ground stays. It is
+   deterministic and changes nothing in the game.
+   On the 52 areas exported so far it makes byte for byte what the scripts make (`tools/blender/mapgen_check.py <export
+   folder> --ref <folder of the scripts' .hmx>`);
+3. `textures/maps/<id>.hmxp` on top of 2: hand-made fixes, only what differs (moved vertices, UVs, polygons left out
+   or added), found by place (a vertex or polygon middle within 24 units), so it survives a change in the generator's order. A file
+   that is not for this area, does not parse, or whose places match nothing is ignored (the log says so): the
+   extension is then the generated one. It holds no polygon or texture of the game but the ones you added.
+
+`EF_EXPORT=<folder>` also writes `<id>.base.hmx`, the generated extension before any patch. `EF_NO_HMX=1` ignores the
+authored `.hmx` files (to see what the generator makes where there is one). The log lines `map extension: ...` tell
+which of the three an area got. The file is read when the area is first drawn, so restart the game after changing it.
+
+Fixing the generated extension in Blender (add-on 1.1; headless-tested in Blender 5.3.1, the panel itself is not):
+run the game once with `EF_EXPORT`, install `tools/blender/hmbtn_area.py`, *Import base* the `<id>.base.hmx`
+(it comes in as the locked `HM_Base_<id>` and a copy, `HM_Patched`; the PNGs next to it are its textures), edit
+`HM_Patched` (move vertices, change UVs, delete faces, add faces: new faces take a texture with *Texture from active*), then
+*Export patch* and put `<id>.hmxp` in `textures/maps/`. A change of a face's texture or colour is written as a face left out and a face
+added. Faces stacked on exactly the same middle cannot be told apart by a patch (the add-on says how many such changes it
+dropped). `python tools/blender/mapgen_check.py --selfcheck [<export folder> --hash <id> ...]` checks the patch layer (a made-up area and
+the generated ones: edit at random, make the patch, apply it with the game's code, compare), and
+`blender -b --factory-startup --python tools/blender/patch_blender_check.py -- <id>.base.hmx` does so through the add-on's operators.
+
+### Hand-made ground past the edge (`<id>.hmx`)
+
+An area can instead have its whole extension modelled in Blender (this replaces the generated one).
+Nothing from the game is shipped: you make the files from your own copy.
+
+1. Run the game with `EF_EXPORT=<existing folder>` set (any run: it writes each outdoor area once, about a second
+   after it is first drawn): `<id>.json`, `<id>.obj`, `<id>.mtl` and the texture pages as PNGs (`<id>_t<page>_c<clut>.png`).
+   `python tools/check_area_export.py <folder>/<id>.json` checks it. `<id>` is the area's hash, shown in the log.
+2. In Blender 4.x install `tools/blender/hmbtn_area.py` (Preferences > Add-ons > Install from Disk), open the sidebar
+   tab *HM BTN*, import the `.json`. The original ground is locked; model the extension in the object
+   `HM_Extension` (*Copy cells* to start from copies of original cells, then extrude and move vertices; new faces
+   must use one of the area's textures: *Texture from active*), then *Export extension*.
+3. Put `<id>.hmx` in `textures/maps/` next to the game. When the area is drawn the polygons in it replace the repeated ground
+   (the same drawing path as `edgefill`: sorted, culled and made into in-between pictures like the area itself).
+   The file is read when the area is first drawn, so restart the game after changing it.
+
+Without Blender, `python tools/blender/gen_extension.py <id>.json <id>.hmx` carries the ground on from its outer edge
+(a starting point; `--help` lists its options), and `tools/blender/gen_backdrop.py` goes on a far backdrop wall that the
+original ends too soon for a wide view (the summit's hills: `--tsb 134 --obj-max 85`): its ends are repeated by one
+period of its picture, and a few rows of its last texels go under it.
+

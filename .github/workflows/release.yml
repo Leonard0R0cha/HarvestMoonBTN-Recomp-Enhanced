@@ -237,7 +237,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           path: repo
-          sparse-checkout: recomplauncher.json
+          sparse-checkout: |
+            recomplauncher.json
+            LICENSE
           sparse-checkout-cone-mode: false
 
       - name: The archives
@@ -247,6 +249,7 @@ jobs:
           mkdir -p pack/win pack/linux
           cp launchers/HarvestMoonBTN-Launcher.exe repo/recomplauncher.json pack/win/
           cp -p launchers/HarvestMoonBTN-Launcher-Linux repo/recomplauncher.json pack/linux/
+          cp repo/LICENSE pack/win/LICENSE.txt && cp repo/LICENSE pack/linux/LICENSE
           (cd pack/win && zip -9 "../../launchers/HarvestMoonBTN-v$VERSION-Windows-x64.zip" *)
           tar -C pack/linux -czf "launchers/HarvestMoonBTN-v$VERSION-Linux-x64.tar.gz" .
 

@@ -284,6 +284,8 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "smoothsprites")) g_cfg.smoothsprites = atoi(val);
     else if (!strcmp(key, "truecolor")) g_cfg.truecolor = atoi(val);
     else if (!strcmp(key, "widescreen")) set_widescreen(val);
+    else if (!strcmp(key, "edgefill")) g_cfg.edgefill = atoi(val);
+    else if (!strcmp(key, "mapext")) g_cfg.mapext = atoi(val);
     else if (!strcmp(key, "fullscreen")) g_cfg.fullscreen = atoi(val);
     else if (!strcmp(key, "fastcd")) g_cfg.fast_cd = atoi(val);
     else if (!strcmp(key, "record")) g_cfg.record = atoi(val);
@@ -481,6 +483,8 @@ static void usage(void) {
            "  --no-smoothshading    the game's own shading steps between 3D polygons (smoothed by default, with --pgxp)\n"
            "  --no-truecolor        shading in the console's 15-bit colour (in steps), not smooth\n"
            "  --widescreen W:H      wider 3D view, e.g. 16:9 (2D objects keep their shape with --upscale 2+)\n"
+           "  --no-edgefill         widescreen: leave the ground ending at the edge of the area (black past it)\n"
+           "  --no-mapext           widescreen: don't draw an extension of the area (textures/maps/<id>.hmx, else the one the game makes of the area itself)\n"
            "  --interp              in-between pictures: camera and 3D scenery at 60 fps (needs --pgxp)\n"
            "  --texturepack         draw 2D sprites with the images in textures/ (needs --upscale 2+)\n"
            "  --no-artfix           leave the palettes the original game ships broken as they are\n"
@@ -595,6 +599,8 @@ int main(int argc, char **argv) {
     g_cfg.spritespeed = 3;
     g_cfg.shipreach = 1;
     g_cfg.shipfree = 1;
+    g_cfg.edgefill = 1;
+    g_cfg.mapext = 1;
     g_cfg.depthtest = 1;
     g_cfg.smoothshading = 1;
     for (int s = 0; s < 2; s++)
@@ -636,6 +642,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--no-texturepack")) g_cfg.texturepack = 0;
         else if (!strcmp(a, "--artfix")) g_cfg.artfix = 1;
         else if (!strcmp(a, "--no-artfix")) g_cfg.artfix = 0;
+        else if (!strcmp(a, "--edgefill")) g_cfg.edgefill = 1;
+        else if (!strcmp(a, "--no-edgefill")) g_cfg.edgefill = 0;
+        else if (!strcmp(a, "--mapext")) g_cfg.mapext = 1;
+        else if (!strcmp(a, "--no-mapext")) g_cfg.mapext = 0;
         else if (!strcmp(a, "--portraits")) g_cfg.portraits = 1;
         else if (!strcmp(a, "--no-portraits")) g_cfg.portraits = 0;
         else if (!strcmp(a, "--hdimages")) g_cfg.hdimages = 1;

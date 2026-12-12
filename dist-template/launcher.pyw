@@ -1467,9 +1467,12 @@ def copy_sources():
     import shutil
     if SRC != WORK:
         os.makedirs(WORK, exist_ok=True)
-        for n in ('build.py', 'tools', 'runtime', 'dist-template'):
+        for n in ('build.py', 'tools', 'runtime', 'dist-template', 'LICENSE'):
             s, d = os.path.join(SRC, n), os.path.join(WORK, n)
-            shutil.copytree(s, d, dirs_exist_ok=True) if os.path.isdir(s) else shutil.copy2(s, d)
+            if os.path.isdir(s):
+                shutil.copytree(s, d, dirs_exist_ok=True)
+            elif os.path.isfile(s):         # (LICENSE: not in a launcher built before it was added)
+                shutil.copy2(s, d)
 
 
 def build_commands(disc, make_pak, lang):
