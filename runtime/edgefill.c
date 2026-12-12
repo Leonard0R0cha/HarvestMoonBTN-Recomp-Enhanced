@@ -537,9 +537,9 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
     } else LOGW("area export: the generator made nothing for %08x (kind %d)", hash, kind);
 }
 
-/* ---- an authored extension of the area (textures/maps/<hash>.hmx, tools/blender/hmbtn_area.py): polygons in
- * the area's own coordinates, with the game's own texture pages and CLUTs, drawn instead of the procedural copies
- * (mapext = 1, with widescreen). One at a time through 8001C37C like the copies: the polygon is written as a
+/* ---- the extension of the area (mapext = 1, with widescreen): an authored textures/maps/<hash>.hmx
+ * (tools/blender/hmbtn_area.py), else the one mapgen.c makes of the area's model (+ <hash>.hmxp, fixes by hand): polygons
+ * in the area's own coordinates, with the game's own texture pages and CLUTs, drawn instead of the procedural copies. One at a time through 8001C37C like the copies: the polygon is written as a
  * TMD packet (gouraud textured, 3 or 4 corners) below the object, which is an object of one polygon. Format:
  * "HMX1", u32 hash, u32 nverts, u32 npolys, nverts x {i16 x, y, z, 0}, npolys x 40 bytes (u32 header, u16 v[4],
  * u8 uv[4][2], u16 tsb, u16 cba, u8 rgb[4][3], u8 nv, 3 pad). */

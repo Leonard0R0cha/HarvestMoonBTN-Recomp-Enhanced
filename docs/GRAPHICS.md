@@ -19,7 +19,7 @@ bit-identical to a plain run (checked at several frames of a recorded play sessi
 | `truecolor = 0` | shading in the console's 15-bit colour, in steps (on: 8 bits a channel, smooth; see "True colour" below) | upscale 2+ |
 | `widescreen = 16:9` | wider 3D view (also `16:10`, `21:9`) | upscale 2+ for 2D objects |
 | `edgefill = 0` | turns off the ground carried on past the edge of the area (on with widescreen): black corners there | widescreen |
-| `mapext = 0` | ignores hand-made ground extensions (`textures/maps/<id>.hmx`, see below); recordings and co-op carry it | widescreen |
+| `mapext = 0` | no extension of the ground past the area's edge but the repeated ground of `edgefill`: neither the one the game makes of the area itself nor hand-made ones (`textures/maps/<id>.hmx`, see below); recordings and co-op carry it | widescreen |
 | `scaling = sharp-bilinear` | sharp pixels that stay even at any window size | |
 | `texturepack = 1` | 2D sprites drawn with replacement images from `textures/` | upscale 2+ |
 | `portraits = 1` | Dialogue portraits drawn with redrawn images from `textures/portraits/`, on and off apart from `texturepack` | upscale 2+ |
@@ -905,9 +905,43 @@ upscale 4, 8192×4096 with ssaa) took half of the time above before.
   given frame, since an unthrottled replay never leaves the game idle and hides when pictures
   are due.
 
-### Hand-made ground past the edge (`mapext`, with widescreen)
+### Ground past the edge made from the area itself (`mapext`, with widescreen)
 
-Instead of repeating the ground at the edge (`edgefill`), an area can have its extension modelled in Blender.
+With `mapext` (on by default, with widescreen) every outdoor area gets an extension of its ground past the edge, in
+this order (the first that exists wins; `edgefill`'s repeated ground is drawn when there is none):
+
+1. an authored `textures/maps/<id>.hmx` (below);
+2. the extension the game makes itself (`runtime/mapgen.c`, a port of `tools/blender/gen_extension.py` and
+   `gen_backdrop.py`): from the ground model that is in memory when the area is drawn, with the per-area options those
+   scripts were run with (`opts_for`: the farm's copied pieces, the way up the mountain's steep slopes and extruded
+   banks, the summit's far hills, the lumberjack's wood's leaves left out). Nothing derived from the game is stored or
+   shipped: it is made again each time an area is entered, about 60 calls after it is first drawn (its textures are in
+   VRAM by then; two passes look at them), and the repeated ground is drawn until then. If it fails or is too big
+   (`MG_MAX_POLYS`, 20000 polygons) the repeated ground stays. It is deterministic and changes nothing in the game.
+   On the 52 areas exported so far it makes byte for byte what the scripts make (`tools/blender/mapgen_check.py <export
+   folder> --ref <folder of the scripts' .hmx>`);
+3. `textures/maps/<id>.hmxp` on top of 2: hand-made fixes, only what differs (moved vertices, UVs, polygons left out
+   or added), found by place (a vertex or polygon middle within 24 units), so it survives a change in the generator's order. A file
+   that is not for this area, does not parse, or whose places match nothing is ignored (the log says so): the
+   extension is then the generated one. It holds no polygon or texture of the game but the ones you added.
+
+`EF_EXPORT=<folder>` also writes `<id>.base.hmx`, the generated extension before any patch. `EF_NO_HMX=1` ignores the
+authored `.hmx` files (to see what the generator makes where there is one). The log lines `map extension: ...` tell
+which of the three an area got. The file is read when the area is first drawn, so restart the game after changing it.
+
+Fixing the generated extension in Blender (add-on 1.1; headless-tested in Blender 5.3.1, the panel itself is not):
+run the game once with `EF_EXPORT`, install `tools/blender/hmbtn_area.py`, *Import base* the `<id>.base.hmx`
+(it comes in as the locked `HM_Base_<id>` and a copy, `HM_Patched`; the PNGs next to it are its textures), edit
+`HM_Patched` (move vertices, change UVs, delete faces, add faces: new faces take a texture with *Texture from active*), then
+*Export patch* and put `<id>.hmxp` in `textures/maps/`. A change of a face's texture or colour is written as a face left out and a face
+added. Faces stacked on exactly the same middle cannot be told apart by a patch (the add-on says how many such changes it
+dropped). `python tools/blender/mapgen_check.py --selfcheck [<export folder> --hash <id> ...]` checks the patch layer (a made-up area and
+the generated ones: edit at random, make the patch, apply it with the game's code, compare), and
+`blender -b --factory-startup --python tools/blender/patch_blender_check.py -- <id>.base.hmx` does so through the add-on's operators.
+
+### Hand-made ground past the edge (`<id>.hmx`)
+
+An area can instead have its whole extension modelled in Blender (this replaces the generated one).
 Nothing from the game is shipped: you make the files from your own copy.
 
 1. Run the game with `EF_EXPORT=<existing folder>` set (any run: it writes each outdoor area once, about a second
@@ -919,7 +953,7 @@ Nothing from the game is shipped: you make the files from your own copy.
    must use one of the area's textures: *Texture from active*), then *Export extension*.
 3. Put `<id>.hmx` in `textures/maps/` next to the game. When the area is drawn the polygons in it replace the repeated ground
    (the same drawing path as `edgefill`: sorted, culled and made into in-between pictures like the area itself).
-   Areas without a file keep `edgefill`. The file is read when the area is first drawn, so restart the game after changing it.
+   The file is read when the area is first drawn, so restart the game after changing it.
 
 Without Blender, `python tools/blender/gen_extension.py <id>.json <id>.hmx` carries the ground on from its outer edge
 (a starting point; `--help` lists its options), and `tools/blender/gen_backdrop.py` goes on a far backdrop wall that the
