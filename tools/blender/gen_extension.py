@@ -115,6 +115,9 @@ class Grid:
         return False
 
 
+GROUND_SLOPE = 0.7     # a face is ground when its normal's y is at least this share of its length (0.7: up to 45 degrees)
+
+
 def load(path):
     d = json.load(open(path))
     V = [tuple(v) for v in d["vertices"]]
@@ -135,7 +138,7 @@ def load(path):
         rgb = [tuple(c) for c in p["rgb"]]
         if len(rgb) < len(pts):
             rgb = rgb * len(pts)
-        (steep if abs(n[1]) / nl < 0.7 else faces).append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
+        (steep if abs(n[1]) / nl < GROUND_SLOPE else faces).append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
                       "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop, "obj": p.get("obj")})
     return d, V, faces, steep
 
@@ -505,10 +508,13 @@ def fences(steep, verts, out, edges0, tops=(), log=print):
 
 
 def main():
+    global GROUND_SLOPE, FENCE_H
     ap = argparse.ArgumentParser()
     ap.add_argument("json")
     ap.add_argument("hmx")
     ap.add_argument("--reach", type=int, default=7000)
+    ap.add_argument("--ground-slope", type=float, default=GROUND_SLOPE, help="the share of a face's normal that must point up for it to count as ground (0.7: up to 45 degrees; lower for a hillside)")
+    ap.add_argument("--fence-h", type=int, default=FENCE_H, help="steep faces at most this tall are carried outward as fences (a hillside's step needs more)")
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
     ap.add_argument("--no-fences", action="store_true", help="do not carry fences, walls and hedges at the edge outward")
@@ -516,6 +522,8 @@ def main():
                     help="also a copy of the original polygon number POLY (its index in the json) moved by DX, DZ: fills a hole the "
                          "original has (under a bridge, seen only from some angles); e.g. --copy 474:-800:0")
     a = ap.parse_args()
+    GROUND_SLOPE = a.ground_slope
+    FENCE_H = a.fence_h
     d, V, faces, steep = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
