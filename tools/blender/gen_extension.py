@@ -508,13 +508,14 @@ def fences(steep, verts, out, edges0, tops=(), log=print):
 
 
 def main():
-    global GROUND_SLOPE, FENCE_H
+    global GROUND_SLOPE, FENCE_H, SLOPE_MAX
     ap = argparse.ArgumentParser()
     ap.add_argument("json")
     ap.add_argument("hmx")
     ap.add_argument("--reach", type=int, default=7000)
     ap.add_argument("--ground-slope", type=float, default=GROUND_SLOPE, help="the share of a face's normal that must point up for it to count as ground (0.7: up to 45 degrees; lower for a hillside)")
     ap.add_argument("--fence-h", type=int, default=FENCE_H, help="steep faces at most this tall are carried outward as fences (a hillside's step needs more)")
+    ap.add_argument("--slope-max", type=float, default=SLOPE_MAX, help="the steepest the carried ground may go on falling or rising (0.3; less where the edge is a cliff)")
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
     ap.add_argument("--no-fences", action="store_true", help="do not carry fences, walls and hedges at the edge outward")
@@ -524,6 +525,7 @@ def main():
     a = ap.parse_args()
     GROUND_SLOPE = a.ground_slope
     FENCE_H = a.fence_h
+    SLOPE_MAX = a.slope_max
     d, V, faces, steep = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
