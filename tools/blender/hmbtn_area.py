@@ -14,12 +14,20 @@ Workflow
   3. Export extension: writes <hash>.hmx; put it in <game folder>/textures/maps/ and the game draws it past the
      area's edge (hmbtn.ini mapext = 1, with widescreen).
 
+A smaller job: the game makes the extension itself (runtime/mapgen.c), and a few places need a hand. With EF_EXPORT
+the game also writes <hash>.base.hmx, the extension it makes of the area. "Import base" brings it in as HM_Base_<hash>
+(locked) and a copy, HM_Patched, to edit: move vertices, change UVs, delete faces, add faces. "Export patch" writes
+<hash>.hmxp, only what differs from the base (see runtime/mapgen.c for the format; no polygon or texture of the game is
+in it): put it in <game folder>/textures/maps/ next to nothing else; the game applies it to the extension it makes.
+Places, not numbers, tell where a change goes, so the patch keeps fitting if the generator's order changes. Changes
+the patch cannot say (a face's texture or colour) are made as a face left out and a face added.
+
 Units: Blender = (x, z, -y) / 100 of the game's (y is down in the game). The game's texture pages are kept as
 they are: every face has hm_tsb (texture page word), hm_cba (CLUT word), hm_mode and hm_lo (the game's polygon
 header: mode byte, low 16 bits) and each corner an hm_col colour (128 = the texture as it is). Textures are
 the PNGs of the export, so a new face must use one of them (material = a texture page + CLUT of the area).
 
-The file format (HMX1, little endian) is read by runtime/mapext.c:
+The file format (HMX1, little endian) is read by runtime/edgefill.c (mapgen.c writes it too):
   "HMX1", u32 hash, u32 nverts, u32 npolys
   nverts x { i16 x, y, z, 0 }
   npolys x { u32 header (mode << 24 | flag << 16 | low), u16 v[4], u8 uv[4][2], u16 tsb, u16 cba, u8 rgb[4][3], u8 nv, u8 pad[3] }
@@ -33,7 +41,7 @@ import sys
 bl_info = {
     "name": "Harvest Moon BTN area extension",
     "author": "HarvestMoonBTN-Recomp",
-    "version": (1, 0, 0),
+    "version": (1, 1, 0),
     "blender": (4, 0, 0),
     "location": "View3D > Sidebar > HM BTN",
     "description": "Author ground past the edge of a Harvest Moon BTN area",
@@ -103,6 +111,117 @@ def selftest():
     assert h == 0x898CC3C6 and v2 == verts and p2 == polys, (v2, p2)
     assert b2g(g2b((1600, -50, -3200))) == (1600, -50, -3200)
     print("selftest ok, %d bytes a polygon" % HMX_POLY.size)
+
+
+# ---- patches (<hash>.hmxp, applied by runtime/mapgen.c mg_patch_apply), no Blender needed ----------------------
+NEAR = 24                                   # the game's tolerance for a place (PATCH_NEAR)
+
+
+def norm_hdr(p):
+    """the header export_extension would write for p (all it keeps of the game's: the blend bit and the low 16 bits)"""
+    return ((((p["hdr"] >> 24) & 0x02) | (0x3D if len(p["v"]) == 4 else 0x35)) << 24) | (1 << 16) | (p["hdr"] & 0xFFFF)
+
+
+def centre(pts):
+    return tuple(round(sum(c[a] for c in pts) / len(pts)) for a in range(3))
+
+
+def make_patch(hash_value, bverts, bpolys, nverts, npolys):
+    """the patch (text) that turns the base extension into the edited one, and how many records of each kind it has.
+    Polygons are matched by where their corners are (same corners, or else the nearest middle with the same corner
+    count and look), so the base's and the edit's numbering do not matter."""
+    def pts(vs, p):
+        return [tuple(vs[i]) for i in p["v"]]
+
+    def look(p):
+        return (norm_hdr(p), p["tsb"], p["cba"], tuple(tuple(c) for c in p["rgb"]))
+
+    bp = [pts(bverts, p) for p in bpolys]
+    np_ = [pts(nverts, p) for p in npolys]
+    bc = [centre(c) for c in bp]
+    by_corners = {}
+    for i, c in enumerate(bp):
+        by_corners.setdefault(tuple(c), []).append(i)
+    grid = {}
+    for i, c in enumerate(bc):
+        grid.setdefault((c[0] // 64, c[2] // 64), []).append(i)
+
+    def near(c, nv, taken, ok=lambda i: True):
+        """the polygon with nv corners whose middle is nearest c (within NEAR), lowest number on a tie, as the game looks"""
+        best, bd = None, NEAR * NEAR + 1
+        for gx in range(c[0] // 64 - 1, c[0] // 64 + 2):
+            for gz in range(c[2] // 64 - 1, c[2] // 64 + 2):
+                for i in grid.get((gx, gz), ()):
+                    if (nv and len(bp[i]) != nv) or i in taken or not ok(i):
+                        continue
+                    d = sum((bc[i][a] - c[a]) ** 2 for a in range(3))
+                    if d < bd or (d == bd and best is not None and i < best):
+                        best, bd = i, d
+        return best
+
+    match = {}                               # new -> base
+    taken = set()
+    for j, c in enumerate(np_):
+        for i in by_corners.get(tuple(c), ()):
+            if i not in taken and look(bpolys[i]) == look(npolys[j]):
+                match[j] = i
+                taken.add(i)
+                break
+    for j, c in enumerate(np_):
+        if j in match:
+            continue
+        i = near(centre(c), len(c), taken, lambda i: look(bpolys[i]) == look(npolys[j]))
+        if i is not None:
+            match[j] = i
+            taken.add(i)
+    # one move for a place: the corners vote (the ones that stay too); the losers are a face left out and a face added,
+    # which takes votes away, so again until nothing changes
+    while True:
+        votes = {}
+        for j, i in match.items():
+            for a, b in zip(bp[i], np_[j]):
+                votes.setdefault(a, {}).setdefault(b, []).append(j)
+        moves, lost = {}, set()
+        for a, v in votes.items():
+            win = max(v, key=lambda b: (len(v[b]), b == a, b))
+            for b, js in v.items():
+                if b != win:
+                    lost.update(js)
+            if win != a:
+                moves[a] = win
+        if not lost:
+            break
+        for j in lost:
+            taken.discard(match.pop(j))
+    out = ["HMXP1 %08x" % hash_value]
+    n = {"M": 0, "U": 0, "R": 0, "A": 0, "lost": 0}
+    for a, b in sorted(moves.items()):
+        out.append("M %d %d %d  %d %d %d" % (a + b))
+        n["M"] += 1
+    def lookup_ok(i, nv):
+        return near(bc[i], nv, set()) == i
+    for j in sorted(match):
+        i = match[j]
+        for k, (u, v) in enumerate(npolys[j]["uv"]):
+            if tuple(bpolys[i]["uv"][k]) != (u, v):
+                if lookup_ok(i, 0) and min(range(len(bp[i])), key=lambda m: (sum((bp[i][m][a] - bp[i][k][a]) ** 2 for a in range(3)), m)) == k:
+                    out.append("U %d %d %d  %d %d %d  %d %d" % (bc[i] + bp[i][k] + (u, v)))
+                    n["U"] += 1
+                else:
+                    n["lost"] += 1
+    for i in range(len(bpolys)):
+        if i not in taken:
+            if lookup_ok(i, len(bp[i])):
+                out.append("R %d %d %d  %d" % (bc[i] + (len(bp[i]),)))
+                n["R"] += 1
+            else:
+                n["lost"] += 1
+    for j, p in enumerate(npolys):
+        if j not in match:
+            out.append("A 0x%08x %d %d %d  " % (norm_hdr(p), p["tsb"], p["cba"], len(p["v"])) + "  ".join(
+                "%d %d %d %d %d %d %d %d" % (*np_[j][k], *p["uv"][k], *p["rgb"][k]) for k in range(len(p["v"]))))
+            n["A"] += 1
+    return "\n".join(out) + "\n", n
 
 
 # ---- Blender ------------------------------------------------------------------------------------------------
@@ -273,7 +392,8 @@ def copy_cells(area_ob, ext_ob, x0, x1, z0, z1, dx, dz):
     return n
 
 
-def export_extension(ext_ob, path):
+def mesh_polys(ext_ob):
+    """the object's faces as (verts, polys) of pack_hmx"""
     mesh = ext_ob.data
     mesh.calc_loop_triangles()
     fd = face_data(mesh)
@@ -314,10 +434,47 @@ def export_extension(ext_ob, path):
         else:
             for t in tri_of.get(f.index, []):
                 add(f.index, list(t.loops))
+    return verts, polys
+
+
+def export_extension(ext_ob, path):
+    verts, polys = mesh_polys(ext_ob)
     bad = sum(1 for p in polys if not (p["tsb"] or p["cba"]))
     with open(path, "wb") as fh:
         fh.write(pack_hmx(int(ext_ob["hm_hash"], 16), verts, polys))
     return len(polys), bad
+
+
+def import_base(path):
+    """<hash>.base.hmx (written by the game with EF_EXPORT, next to the PNGs): HM_Base_<hash>, locked, and HM_Patched, a copy to edit"""
+    hash_value, verts, polys = unpack_hmx(open(path, "rb").read())
+    folder, hash_hex = os.path.dirname(os.path.abspath(path)), "%08x" % hash_value
+    cache = {}
+    keys = sorted({tex_key(p["tsb"], p["cba"]) for p in polys if p["tsb"] or p["cba"]})
+    mats = [material_for(k, folder, hash_hex, cache) for k in keys]
+    coll = bpy.context.collection
+    made = []
+    for name in ("HM_Base_" + hash_hex, "HM_Patched"):
+        mesh = build_mesh(name, verts, polys, folder, hash_hex, mats, cache)
+        ob = bpy.data.objects.new(name, mesh)
+        ob["hm_hash"] = hash_hex
+        ob["hm_folder"] = folder
+        ob["hm_base"] = os.path.abspath(path)
+        coll.objects.link(ob)
+        made.append(ob)
+    made[0].hide_select = True
+    made[0].lock_location = made[0].lock_rotation = made[0].lock_scale = (True, True, True)
+    return made
+
+
+def export_patch(patched_ob, path):
+    """<hash>.hmxp from HM_Patched against the base file it came from; returns the counts of make_patch"""
+    hash_value, bverts, bpolys = unpack_hmx(open(patched_ob["hm_base"], "rb").read())
+    verts, polys = mesh_polys(patched_ob)
+    text, n = make_patch(hash_value, bverts, bpolys, verts, polys)
+    with open(path, "w", newline="\n") as fh:
+        fh.write(text)
+    return n
 
 
 if bpy:
@@ -414,6 +571,45 @@ if bpy:
             self.report({"WARNING" if bad else "INFO"}, "%d polygons written%s" % (n, ", %d without a texture (use Texture from active)" % bad if bad else ""))
             return {"FINISHED"}
 
+    class HMBTN_OT_import_base(bpy.types.Operator):
+        bl_idname = "hmbtn.import_base"
+        bl_label = "Import base (.base.hmx)"
+        filepath: StringProperty(subtype="FILE_PATH")
+        filter_glob: StringProperty(default="*.hmx", options={"HIDDEN"})
+
+        def invoke(self, context, event):
+            context.window_manager.fileselect_add(self)
+            return {"RUNNING_MODAL"}
+
+        def execute(self, context):
+            import_base(self.filepath)
+            return {"FINISHED"}
+
+    class HMBTN_OT_export_patch(bpy.types.Operator):
+        bl_idname = "hmbtn.export_patch"
+        bl_label = "Export patch (.hmxp)"
+        filepath: StringProperty(subtype="FILE_PATH")
+        filter_glob: StringProperty(default="*.hmxp", options={"HIDDEN"})
+
+        def invoke(self, context, event):
+            ob = bpy.data.objects.get("HM_Patched")
+            if ob:
+                self.filepath = "%s.hmxp" % ob["hm_hash"]
+            context.window_manager.fileselect_add(self)
+            return {"RUNNING_MODAL"}
+
+        def execute(self, context):
+            ob = bpy.data.objects.get("HM_Patched")
+            if not ob:
+                self.report({"ERROR"}, "import a base first")
+                return {"CANCELLED"}
+            if ob.mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
+            n = export_patch(ob, self.filepath)
+            self.report({"WARNING" if n["lost"] else "INFO"}, "patch: %d moves, %d UVs, %d faces left out, %d added%s" % (
+                n["M"], n["U"], n["R"], n["A"], ", %d changes it cannot place (stacked faces)" % n["lost"] if n["lost"] else ""))
+            return {"FINISHED"}
+
     class HMBTN_PT_panel(bpy.types.Panel):
         bl_label = "HM BTN area"
         bl_idname = "HMBTN_PT_panel"
@@ -427,8 +623,12 @@ if bpy:
             col.operator("hmbtn.copy_cells")
             col.operator("hmbtn.texture_from_active")
             col.operator("hmbtn.export_extension")
+            col.separator()
+            col.operator("hmbtn.import_base")
+            col.operator("hmbtn.export_patch")
 
-    classes = (HMBTN_OT_import, HMBTN_OT_copy_cells, HMBTN_OT_texture_from_active, HMBTN_OT_export, HMBTN_PT_panel)
+    classes = (HMBTN_OT_import, HMBTN_OT_copy_cells, HMBTN_OT_texture_from_active, HMBTN_OT_export, HMBTN_OT_import_base,
+               HMBTN_OT_export_patch, HMBTN_PT_panel)
 
     def menu_import(self, context):
         self.layout.operator("hmbtn.import_area", text="Harvest Moon BTN area (.json)")
