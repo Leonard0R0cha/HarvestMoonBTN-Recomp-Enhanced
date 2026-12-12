@@ -22,7 +22,7 @@ typedef const uint16_t *(*MgTexFn)(int tsb, int cba, void *user);
 #define MG_MAX_POLYS 20000     /* more than this and the generator gives up (the caller keeps the procedural copies) */
 
 void mg_free(Ext *e);
-void mg_box(ExtPoly *q, const int16_t (*vert)[3]);                       /* its box from its vertices; 0 if a vertex number is out of range */
+void mg_box(ExtPoly *q, const int16_t (*vert)[3]);                       /* its box from its vertices (their numbers must be in range) */
 int mg_generate(const MgModel *m, int kind, uint32_t hash, MgTexFn tex, void *user, Ext *out);   /* 1 made; 0 failed (out empty) */
 
 /* the .hmx file's bytes, and back (the format of tools/blender/hmbtn_area.py) */
@@ -32,5 +32,5 @@ int mg_unpack(const uint8_t *bytes, size_t size, uint32_t hash, Ext *out);
 /* patches (<hash>.hmxp): see mapgen.c. Applied to a generated extension; a patch that does not fit is ignored */
 typedef struct { int ok, moved, uvs, removed, added; } MgPatchStats;
 int mg_patch_apply(Ext *e, const uint8_t *bytes, size_t size, uint32_t hash, MgPatchStats *st);   /* 1 applied; 0 not (the extension is unchanged) */
-int mg_selfcheck(void);                                                  /* 1 if the patch format round-trips and a no-op patch changes nothing */
+int mg_selfcheck(void);                                                  /* 1 if patches apply as written, and a patch of nothing or for another area changes nothing (made-up data only) */
 #endif

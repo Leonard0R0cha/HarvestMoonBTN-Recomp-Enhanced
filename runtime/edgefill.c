@@ -36,6 +36,7 @@
 #include "psx_recomp.h"
 #include "gte.h"
 #include "gpu.h"
+#include "mapgen.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -270,7 +271,7 @@ static uint32_t area_hash_of(uint32_t table, uint32_t points, int n) {
 #define EXPORT_AREAS 64
 #define EXPORT_VERTS (1 << 18)
 
-typedef struct { int obj, nv, tex, ncol, tsb, cba, vi[4], uv[4][2]; uint32_t hdr; uint8_t col[4][3]; } XPoly;
+typedef MgPoly XPoly;
 typedef struct { uint32_t addr; int idx; } XSlot;
 
 static const char *export_dir(void) {
@@ -309,18 +310,19 @@ static void page_texels(const uint16_t *vr, int tsb, int cba, uint16_t *out) {
     }
 }
 
-static void area_export(const char *dir, uint32_t table, uint32_t points, int n, uint32_t hash, int kind) {
-    char path[1024];
+/* the area's whole model as arrays (every polygon of every object, the shared vertex pool once): 1 made (free it
+ * with gather_free), 0 if the area is not what it should be or memory is short */
+static int gather(uint32_t table, uint32_t points, int n, MgModel *m, int *unknown_out, int *skipped_out) {
+    (void)points;
     int32_t total = 0;
     for (int i = 0; i < n; i++) total += (int32_t)MEM_R32(table + 28u * (uint32_t)i + 20u);
-    if (total < 0 || total > 1000000) return;
+    if (total < 0 || total > 1000000) return 0;
     XPoly *xp = calloc((size_t)total + 1, sizeof *xp);
     XSlot *slots = calloc(2 * EXPORT_VERTS, sizeof *slots);
     int16_t (*vert)[3] = malloc(EXPORT_VERTS * sizeof *vert);
-    if (!xp || !slots || !vert) { free(xp); free(slots); free(vert); return; }
+    if (!xp || !slots || !vert) { free(xp); free(slots); free(vert); return 0; }
     int nx = 0, nvert = 0, unknown = 0, skipped = 0;
 
-    /* every polygon of every object (a cell of the grid), the shared vertex pool once */
     for (int i = 0; i < n; i++) {
         uint32_t obj = table + 28u * (uint32_t)i, verts = table + MEM_R32(obj), off = MEM_R32(obj + 16);
         int32_t np = (int32_t)MEM_R32(obj + 20);
@@ -367,6 +369,60 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
             off += (uint32_t)size;
         }
     }
+    free(slots);
+    m->vert = vert; m->nvert = nvert; m->poly = xp; m->npoly = nx;
+    *unknown_out = unknown; *skipped_out = skipped;
+    return 1;
+}
+
+static void gather_free(MgModel *m) { free(m->vert); free(m->poly); memset(m, 0, sizeof *m); }
+
+/* ---- the extension made at run time (mapgen.c) from the area's model, once per area, GEN_DELAY calls after it is
+ * first drawn: by then its textures are in VRAM, which two of the passes look at (until then the procedural copies are
+ * drawn). The texels of a texture page + CLUT are read from VRAM once and kept while it runs. */
+typedef struct { int tsb, cba; uint16_t *texels; } TexCache;
+static TexCache texcache[64];
+static int ntexcache;
+
+static const uint16_t *vram_texels(int tsb, int cba, void *user) {
+    (void)user;
+    const uint16_t *vr = gpu_vram();
+    if (!vr) return NULL;
+    for (int i = 0; i < ntexcache; i++) if (texcache[i].tsb == tsb && texcache[i].cba == cba) return texcache[i].texels;
+    if (ntexcache >= 64) return NULL;
+    uint16_t *t = malloc(256 * 256 * sizeof *t);
+    if (!t) return NULL;
+    page_texels(vr, tsb, cba, t);
+    texcache[ntexcache].tsb = tsb; texcache[ntexcache].cba = cba; texcache[ntexcache].texels = t;
+    return texcache[ntexcache++].texels;
+}
+
+static void texcache_free(void) {
+    for (int i = 0; i < ntexcache; i++) free(texcache[i].texels);
+    ntexcache = 0;
+}
+
+/* the generated extension of the area in memory: 1 made */
+static int generate_ext(uint32_t table, uint32_t points, int n, uint32_t hash, int kind, Ext *out) {
+    MgModel m;
+    int unknown, skipped, ok = 0;
+    memset(out, 0, sizeof *out);
+    if (!gather(table, points, n, &m, &unknown, &skipped)) return 0;
+    if (unknown || skipped) LOGW("map extension %08x: %d polygons of unknown kinds, %d skipped: not generated", hash, unknown, skipped);
+    else ok = mg_generate(&m, kind, hash, vram_texels, NULL, out);
+    gather_free(&m);
+    texcache_free();
+    return ok;
+}
+
+static void area_export(const char *dir, uint32_t table, uint32_t points, int n, uint32_t hash, int kind) {
+    char path[1024];
+    MgModel model;
+    int unknown, skipped;
+    if (!gather(table, points, n, &model, &unknown, &skipped)) return;
+    XPoly *xp = model.poly;
+    int16_t (*vert)[3] = model.vert;
+    int nx = model.npoly, nvert = model.nvert;
 
     /* the textures the polygons read */
     static uint16_t texels[256 * 256];
@@ -388,7 +444,7 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
     /* <hash>.json: exact integers, one polygon a line */
     snprintf(path, sizeof path, "%s/%08x.json", dir, hash);
     FILE *f = fopen(path, "w");
-    if (!f) { LOGW("area export: can't write %s (the folder must exist)", path); free(xp); free(slots); free(vert); return; }
+    if (!f) { LOGW("area export: can't write %s (the folder must exist)", path); gather_free(&model); return; }
     fprintf(f, "{\"format\": \"hmbtn-area/1\", \"hash\": \"%08x\", \"kind\": %d, \"grid\": %d, \"unknown_polygons\": %d, \"skipped_polygons\": %d,\n", hash, kind, CELL, unknown, skipped);
     fprintf(f, " \"note\": \"game units, y down; a polygon's vertices are in the game's order (a quad is a Z: 0 1 2 3, edges 0-1 1-3 3-2 2-0)\",\n \"points\": [");
     for (int i = 0; i < n; i++)
@@ -465,7 +521,20 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
         fclose(f);
     }
     LOGI("area export: kind %d hash %08x: %d objects, %d vertices, %d polygons (%d unknown, %d skipped), %d textures -> %s", kind, hash, n, nvert, nx, unknown, skipped, pngs, dir);
-    free(xp); free(slots); free(vert);
+    gather_free(&model);
+
+    /* <hash>.base.hmx: the extension the game makes of this area itself (before any <hash>.hmxp), to import into Blender */
+    Ext base;
+    if (generate_ext(table, points, n, hash, kind, &base)) {
+        uint8_t *bytes;
+        size_t size;
+        if (mg_pack(&base, hash, &bytes, &size)) {
+            snprintf(path, sizeof path, "%s/%08x.base.hmx", dir, hash);
+            if ((f = fopen(path, "wb")) != NULL) { fwrite(bytes, 1, size, f); fclose(f); LOGI("area export: %d extension polygons -> %s", base.npolys, path); }
+            free(bytes);
+        }
+        mg_free(&base);
+    } else LOGW("area export: the generator made nothing for %08x (kind %d)", hash, kind);
 }
 
 /* ---- an authored extension of the area (textures/maps/<hash>.hmx, tools/blender/hmbtn_area.py): polygons in
@@ -475,69 +544,60 @@ static void area_export(const char *dir, uint32_t table, uint32_t points, int n,
  * "HMX1", u32 hash, u32 nverts, u32 npolys, nverts x {i16 x, y, z, 0}, npolys x 40 bytes (u32 header, u16 v[4],
  * u8 uv[4][2], u16 tsb, u16 cba, u8 rgb[4][3], u8 nv, 3 pad). */
 #define EXT_MAX_POLYS 65536
-typedef struct { uint32_t hdr; uint16_t v[4]; uint8_t uv[4][2]; uint16_t tsb, cba; uint8_t rgb[4][3]; uint8_t nv; int box[6]; } ExtPoly;
-typedef struct { int16_t (*vert)[3]; ExtPoly *poly; int nverts, npolys; } Ext;
 typedef struct { int depth, idx; } ExtDraw;
 
 static Ext ext;
 static uint32_t ext_hash;
-static int ext_tried;
+static int ext_tried, ext_wait;       /* ext_wait: calls still to wait before the generator runs (its textures are in VRAM by then) */
 
 static void ext_free(void) {
-    free(ext.vert); free(ext.poly);
+    mg_free(&ext);
     memset(&ext, 0, sizeof ext);
 }
 
-/* the area's extension, loaded once per area (NULL: none, or not valid) */
-static const Ext *ext_for(uint32_t hash) {
-    if (ext_tried && ext_hash == hash) return ext.npolys ? &ext : NULL;
-    ext_free();
-    ext_tried = 1;
-    ext_hash = hash;
-    char path[1200];
-    snprintf(path, sizeof path, "%stextures/maps/%08x.hmx", exe_dir_path(), hash);
+static uint8_t *read_file(const char *path, size_t *size) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    uint32_t head[4];
-    if (fread(head, 4, 4, f) != 4 || memcmp(head, "HMX1", 4) || head[1] != hash || head[2] > 65536 || head[3] > EXT_MAX_POLYS) {
-        LOGW("map extension %s: not a valid file for this area", path);
-        fclose(f);
-        return NULL;
-    }
-    int nv = (int)head[2], np = (int)head[3];
-    ext.vert = malloc(sizeof *ext.vert * (size_t)(nv + 1));
-    ext.poly = malloc(sizeof *ext.poly * (size_t)(np + 1));
-    int ok = ext.vert && ext.poly;
-    for (int i = 0; ok && i < nv; i++) { int16_t t[4]; ok = fread(t, 2, 4, f) == 4; ext.vert[i][0] = t[0]; ext.vert[i][1] = t[1]; ext.vert[i][2] = t[2]; }
-    for (int i = 0; ok && i < np; i++) {
-        uint8_t b[40];
-        ok = fread(b, 1, 40, f) == 40;
-        if (!ok) break;
-        ExtPoly *q = &ext.poly[i];
-        memcpy(&q->hdr, b, 4);
-        for (int k = 0; k < 4; k++) { q->v[k] = (uint16_t)(b[4 + 2 * k] | b[5 + 2 * k] << 8); q->uv[k][0] = b[12 + 2 * k]; q->uv[k][1] = b[13 + 2 * k]; }
-        q->tsb = (uint16_t)(b[20] | b[21] << 8);
-        q->cba = (uint16_t)(b[22] | b[23] << 8);
-        memcpy(q->rgb, b + 24, 12);
-        q->nv = b[36];
-        if ((q->nv != 3 && q->nv != 4)) { ok = 0; break; }
-        q->box[0] = q->box[2] = q->box[4] = 99999;
-        q->box[1] = q->box[3] = q->box[5] = -99999;
-        for (int k = 0; k < q->nv && ok; k++) {
-            if (q->v[k] >= nv) { ok = 0; break; }
-            for (int a = 0; a < 3; a++) {
-                int c = ext.vert[q->v[k]][a];
-                if (c < q->box[2 * a]) q->box[2 * a] = c;
-                if (c > q->box[2 * a + 1]) q->box[2 * a + 1] = c;
-            }
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *b = len > 0 && len < (64 << 20) ? malloc((size_t)len) : NULL;
+    if (b && fread(b, 1, (size_t)len, f) != (size_t)len) { free(b); b = NULL; }
+    fclose(f);
+    *size = b ? (size_t)len : 0;
+    return b;
+}
+
+/* the area's extension (NULL: none yet, or none). In order: an authored textures/maps/<hash>.hmx (EF_NO_HMX=1 ignores
+ * them: to try the generator where there is one); else the one mapgen.c makes of the area's own model, EXPORT_DELAY calls
+ * after the area was first drawn (the procedural copies until then, or for good if it fails or is too big), with the
+ * hand-made fixes of textures/maps/<hash>.hmxp applied. Nothing generated is stored. */
+static const Ext *ext_for(uint32_t hash, uint32_t table, uint32_t points, int n, int kind) {
+    if (!ext_tried || ext_hash != hash) {
+        ext_free();
+        ext_tried = 1;
+        ext_hash = hash;
+        ext_wait = EXPORT_DELAY;
+        char path[1200];
+        snprintf(path, sizeof path, "%stextures/maps/%08x.hmx", exe_dir_path(), hash);
+        size_t size;
+        uint8_t *b = getenv("EF_NO_HMX") ? NULL : read_file(path, &size);
+        if (b) {
+            if (mg_unpack(b, size, hash, &ext)) { LOGI("map extension: %d polygons from %s", ext.npolys, path); ext_wait = 0; }
+            else LOGW("map extension %s: not a valid file for this area", path);
+            free(b);
         }
     }
-    fclose(f);
-    if (!ok) { LOGW("map extension %s: damaged", path); ext_free(); return NULL; }
-    ext.nverts = nv;
-    ext.npolys = np;
-    LOGI("map extension: %d polygons from %s", np, path);
-    return np ? &ext : NULL;
+    if (ext_wait && --ext_wait == 0) {
+        if (generate_ext(table, points, n, hash, kind, &ext)) {
+            LOGI("map extension: %d polygons made for area %08x (kind %d)", ext.npolys, hash, kind);
+        } else {
+            LOGW("map extension: none made for area %08x (kind %d): the procedural copies", hash, kind);
+            mg_free(&ext);
+            memset(&ext, 0, sizeof ext);
+        }
+    }
+    return ext.npolys ? &ext : NULL;
 }
 
 /* write polygon q as a packet and its corners below the object, and draw it through 8001C37C */
@@ -614,7 +674,7 @@ void edge_fill(CPU *c) {
 
     uint32_t hash = area_hash_of(table, points, n);
     if (dir && export_due(hash)) area_export(dir, table, points, n, hash, (int16_t)MEM_R16(AREA_KIND));
-    const Ext *authored_ext = authored ? ext_for(hash) : NULL;
+    const Ext *authored_ext = authored ? ext_for(hash, table, points, n, (int16_t)MEM_R16(AREA_KIND)) : NULL;
     if (getenv("EF_DEBUG_EXT")) { static uint32_t last; if (hash != last) { last = hash; LOGI("edge_fill: area %08x kind %d, %d objects, %s", hash, (int16_t)MEM_R16(AREA_KIND), n, authored_ext ? "extension" : "no extension"); } }
     if (!fill && !authored_ext) return;
 

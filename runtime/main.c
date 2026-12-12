@@ -483,7 +483,7 @@ static void usage(void) {
            "  --no-truecolor        shading in the console's 15-bit colour (in steps), not smooth\n"
            "  --widescreen W:H      wider 3D view, e.g. 16:9 (2D objects keep their shape with --upscale 2+)\n"
            "  --no-edgefill         widescreen: leave the ground ending at the edge of the area (black past it)\n"
-           "  --no-mapext           widescreen: don't draw a hand-made extension of the area (textures/maps/<id>.hmx)\n"
+           "  --no-mapext           widescreen: don't draw an extension of the area (textures/maps/<id>.hmx, else the one the game makes of the area itself)\n"
            "  --interp              in-between pictures: camera and 3D scenery at 60 fps (needs --pgxp)\n"
            "  --texturepack         draw 2D sprites with the images in textures/ (needs --upscale 2+)\n"
            "  --no-artfix           leave the palettes the original game ships broken as they are\n"
