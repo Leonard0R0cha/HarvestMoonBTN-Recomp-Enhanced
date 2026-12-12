@@ -331,7 +331,7 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
                 mode = 0x35 << 24 | (1 << 16) | (s["hdr"] & 0xFFFF)
                 mode |= (s["hdr"] >> 24 & 2) << 24
                 out_faces.append({"hdr": mode, "v": [vid(c[0]) for c in cs], "uv": fix_uvs([c[1] for c in cs]),
-                                  "rgb": [c[2] for c in cs], "tsb": s["tsb"], "cba": s["cba"], "ring": ring})
+                                  "rgb": [c[2] for c in cs], "tsb": s["tsb"], "cba": s["cba"], "ring": ring, "orient": s["orient"]})
             e = (b2[0] - a2[0], b2[2] - a2[2])
             if math.hypot(*e) < 8:
                 continue
@@ -362,6 +362,15 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
     if len(kept) != len(out_faces):
         log("folded back over what is there, dropped: %d" % (len(out_faces) - len(kept)))
     out_faces = kept
+    # a ring turned inside out at a sharp corner leaves faces wound the wrong way round: the game culls those by their screen
+    # winding and the ground under them shows black. Flipped, they cover what is left bare there.
+    flipped = 0
+    for f in kept:
+        if area2([(verts[i][0], verts[i][2]) for i in f["v"]]) * f["orient"] < 0:
+            f["v"] = f["v"][::-1]; f["uv"] = f["uv"][::-1]; f["rgb"] = f["rgb"][::-1]
+            flipped += 1
+    if flipped:
+        log("faces wound the wrong way, flipped: %d" % flipped)
     return verts, out_faces, edges0
 
 
@@ -469,13 +478,16 @@ def fences(steep, verts, out, edges0, log=print):
             run = min(run, far(panels[odd - 1]))
         group = [f for f in group if far(f) <= run + 1 and (span(f) >= 200 or -dot((f["c"][0] - c[0], f["c"][1] - c[1]), n) < run)]
         log("fence at (%d, %d) outward (%.2f, %.2f): %d faces over %d units" % (c[0], c[1], n[0], n[1], len(group), reach))
-        h0 = he.at(c[0] + n[0] * 20, c[1] + n[1] * 20)   # the extension's ground at the edge: the fence rises or falls with it from there
+        # the extension's ground at the edge: the fence rises or falls with it from there. Sampled 3 units beside the axis: a
+        # kerb stands exactly on a step of the ground, and which side the lookup found would shift it by the step's height
+        sx, sz = t[0] * 3, t[1] * 3
+        h0 = he.at(c[0] + n[0] * 20 + sx, c[1] + n[1] * 20 + sz)
         for rep in range(1, int(FENCE_REACH // max(run, 1)) + 1):
             for f in group:
                 pts = []
                 for p in f["pts"]:
                     q = (p[0] + n[0] * run * rep, p[2] + n[1] * run * rep)
-                    h1 = he.at(q[0], q[1])
+                    h1 = he.at(q[0] + sx, q[1] + sz)
                     pts.append((round(q[0]), round(p[1] + (h1 - h0)) if h0 is not None and h1 is not None else p[1], round(q[1])))
                 made.append((pts, f))
     return made
