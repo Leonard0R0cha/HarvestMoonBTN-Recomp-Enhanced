@@ -261,7 +261,7 @@ static uint32_t area_hash_of(uint32_t table, uint32_t points, int n) {
 }
 
 /* ---- EF_EXPORT=<folder>: the area's whole model written out, to author an extension of it in Blender.
- * Once per area (its hash), EXPORT_DELAY frames after it is first drawn (its textures are in VRAM by then),
+ * Once per area (its hash), EXPORT_DELAY frames after it is first drawn (also the delay of the extension's second look) (its textures are in VRAM by then),
  * into <folder>, which must exist, as <hash>.json (everything, exact: the model's vertex pool, each polygon's
  * vertices in the game's order, UVs, texture page, CLUT, blend, colours), <hash>.obj + <hash>.mtl (the same
  * to look at: y down, game units, a quad's corners in the order 0 1 3 2 because the game's are a Z) and
@@ -548,7 +548,8 @@ typedef struct { int depth, idx; } ExtDraw;
 
 static Ext ext;
 static uint32_t ext_hash;
-static int ext_tried, ext_wait;       /* ext_wait: calls still to wait before the generator runs (its textures are in VRAM by then) */
+static int ext_tried, ext_wait, ext_check;  /* calls still to wait before the generator runs / before it runs again to check its textures were in VRAM */
+static uint32_t ext_sum;                    /* checksum of the generated extension, before any patch */
 
 static void ext_free(void) {
     mg_free(&ext);
@@ -568,16 +569,39 @@ static uint8_t *read_file(const char *path, size_t *size) {
     return b;
 }
 
+/* generate the extension of the area into *out and apply textures/maps/<hash>.hmxp; *sum is a checksum of what was generated */
+static int make_ext(uint32_t table, uint32_t points, int n, uint32_t hash, int kind, Ext *out, uint32_t *sum, int verbose) {
+    if (!generate_ext(table, points, n, hash, kind, out)) return 0;
+    uint8_t *pk;
+    size_t pks;
+    uint32_t fnv = 2166136261u;
+    if (mg_pack(out, hash, &pk, &pks)) { for (size_t i = 0; i < pks; i++) fnv = (fnv ^ pk[i]) * 16777619u; free(pk); }
+    *sum = fnv;
+    if (verbose) LOGI("map extension: %d polygons made for area %08x (kind %d, checksum %08x)", out->npolys, hash, kind, fnv);
+    char path[1200];
+    size_t size;
+    snprintf(path, sizeof path, "%stextures/maps/%08x.hmxp", exe_dir_path(), hash);
+    uint8_t *patch = read_file(path, &size);
+    if (patch) {
+        MgPatchStats st;
+        if (mg_patch_apply(out, patch, size, hash, &st)) {
+            if (verbose) LOGI("map extension: patch %s: %d vertices moved, %d UVs set, %d polygons left out, %d added (%d polygons now)", path, st.moved, st.uvs, st.removed, st.added, out->npolys);
+        } else if (verbose) LOGW("map extension: patch %s is not a patch for this area, ignored", path);
+        free(patch);
+    }
+    return 1;
+}
+
 /* the area's extension (NULL: none yet, or none). In order: an authored textures/maps/<hash>.hmx (EF_NO_HMX=1 ignores
- * them: to try the generator where there is one); else the one mapgen.c makes of the area's own model, EXPORT_DELAY calls
- * after the area was first drawn (the procedural copies until then, or for good if it fails or is too big), with the
- * hand-made fixes of textures/maps/<hash>.hmxp applied. Nothing generated is stored. */
+ * them: to try the generator where there is one); else the one mapgen.c makes of the area's own model on its first draw (the procedural copies for good if it fails or is
+ * too big), with the hand-made fixes of textures/maps/<hash>.hmxp applied, and checked again EXPORT_DELAY calls later. Nothing generated is stored. */
 static const Ext *ext_for(uint32_t hash, uint32_t table, uint32_t points, int n, int kind) {
     if (!ext_tried || ext_hash != hash) {
         ext_free();
         ext_tried = 1;
         ext_hash = hash;
-        ext_wait = EXPORT_DELAY;
+        ext_wait = 1;
+        ext_check = 0;
         char path[1200];
         snprintf(path, sizeof path, "%stextures/maps/%08x.hmx", exe_dir_path(), hash);
         size_t size;
@@ -589,23 +613,19 @@ static const Ext *ext_for(uint32_t hash, uint32_t table, uint32_t points, int n,
         }
     }
     if (ext_wait && --ext_wait == 0) {
-        if (generate_ext(table, points, n, hash, kind, &ext)) {
-            LOGI("map extension: %d polygons made for area %08x (kind %d)", ext.npolys, hash, kind);
-            char path[1200];
-            size_t size;
-            snprintf(path, sizeof path, "%stextures/maps/%08x.hmxp", exe_dir_path(), hash);
-            uint8_t *patch = read_file(path, &size);
-            if (patch) {
-                MgPatchStats st;
-                if (mg_patch_apply(&ext, patch, size, hash, &st))
-                    LOGI("map extension: patch %s: %d vertices moved, %d UVs set, %d polygons left out, %d added (%d polygons now)", path, st.moved, st.uvs, st.removed, st.added, ext.npolys);
-                else LOGW("map extension: patch %s is not a patch for this area, ignored", path);
-                free(patch);
-            }
-        } else {
+        if (make_ext(table, points, n, hash, kind, &ext, &ext_sum, 1)) ext_check = EXPORT_DELAY;
+        else {
             LOGW("map extension: none made for area %08x (kind %d): the procedural copies", hash, kind);
             mg_free(&ext);
             memset(&ext, 0, sizeof ext);
+        }
+    } else if (ext_check && --ext_check == 0) {
+        /* made on the first draw; the two passes that read textures saw VRAM as it was then: once more, a change replaces it */
+        Ext e2;
+        uint32_t sum2;
+        if (make_ext(table, points, n, hash, kind, &e2, &sum2, 0)) {
+            if (sum2 != ext_sum) { LOGW("map extension: area %08x came out different once its textures were in (%d polygons now)", hash, e2.npolys); mg_free(&ext); ext = e2; ext_sum = sum2; }
+            else mg_free(&e2);
         }
     }
     return ext.npolys ? &ext : NULL;

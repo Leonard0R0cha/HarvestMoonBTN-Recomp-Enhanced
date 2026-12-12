@@ -915,9 +915,11 @@ this order (the first that exists wins; `edgefill`'s repeated ground is drawn wh
    `gen_backdrop.py`): from the ground model that is in memory when the area is drawn, with the per-area options those
    scripts were run with (`opts_for`: the farm's copied pieces, the way up the mountain's steep slopes and extruded
    banks, the summit's far hills, the lumberjack's wood's leaves left out). Nothing derived from the game is stored or
-   shipped: it is made again each time an area is entered, about 60 calls after it is first drawn (its textures are in
-   VRAM by then; two passes look at them), and the repeated ground is drawn until then. If it fails or is too big
-   (`MG_MAX_POLYS`, 20000 polygons) the repeated ground stays. It is deterministic and changes nothing in the game.
+   shipped: it is made again each time an area is entered, on its first draw, and once more 60 calls later in case
+   the two passes that read textures (grass unification, black keying) saw VRAM before its textures were in: if the
+   second result differs it replaces the first (the log says so; on the areas replayed it never did, the two are
+   byte for byte the same). If it fails or is too big (`MG_MAX_POLYS`, 20000 polygons) the repeated ground stays. It is
+   deterministic and changes nothing in the game.
    On the 52 areas exported so far it makes byte for byte what the scripts make (`tools/blender/mapgen_check.py <export
    folder> --ref <folder of the scripts' .hmx>`);
 3. `textures/maps/<id>.hmxp` on top of 2: hand-made fixes, only what differs (moved vertices, UVs, polygons left out
