@@ -354,8 +354,8 @@ A hook on the two loads of the side angles (8001D45C, 8001D4A4) widens them so t
 tangent grows like the view (−108 → −143 for 16:9). The polygons' own screen test (8001D21C)
 is loose (x −20…398) and works on squeezed coordinates, so it needs nothing.
 
-**Finding: black triangles at the top, bottom and corners (mountain).** On the mountain areas
-(maps 12 and 13) black wedges were cut into the cliffs at the top corners, along the top edge
+**Finding: black triangles at the top, bottom and corners (mountain).** On the mountain areas,
+black wedges were cut into the cliffs at the top corners, along the top edge
 and in a bottom corner, only with widescreen. It is the same part test (8001C1C0) as above, not
 the extension, the polygon test, the GPU's size limit or the back-face cull (each ruled out by
 counting; forcing the test to pass removed every wedge). The side planes are widened but the top
