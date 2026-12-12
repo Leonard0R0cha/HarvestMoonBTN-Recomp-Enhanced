@@ -592,7 +592,7 @@ static void ext_draw(CPU *c, const Ext *e, const View *v, uint32_t table) {
         if (MEM_R32(set + 280) + 64u > limit) break;
         ext_poly(c, table, obj, &e->poly[list[i].idx]);
     }
-    if (getenv("EF_DEBUG_EXT")) LOGI("map extension: %d in view, %d drawn, buffer used %u of %u", n, drawn, MEM_R32(set + 280) - MEM_R32(set + 292), limit - MEM_R32(set + 292));
+    if (getenv("EF_DEBUG_EXT")) LOGI("map extension: %d in view, %d drawn, buffer used %u of %u, camera t %d,%d,%d", n, drawn, MEM_R32(set + 280) - MEM_R32(set + 292), limit - MEM_R32(set + 292), v->t[0], v->t[1], v->t[2]);
     g_cycle_scale = scale;
     for (int k = 0; k < 7; k++) MEM_W32(obj + 4u * k, keep[k]);
     MEM_W16(gp + GP_POLYS, polys_drawn);

@@ -489,9 +489,9 @@ def fences(steep, verts, out, edges0, tops=(), log=print):
                     and max(p[1] for p in f["pts"]) - min(p[1] for p in f["pts"]) <= FENCE_H:
                 taken.add(id(f)); group.append(f)
         log("fence at (%d, %d) outward (%.2f, %.2f): %d faces over %d units" % (c[0], c[1], n[0], n[1], len(group), reach))
-        # the extension's ground at the edge: the fence rises or falls with it from there. Sampled 3 units beside the axis: a
+        # the extension's ground at the edge: the fence rises or falls with it from there. Sampled 12 units beside the axis (the step of the ring's ground drifts a few units): a
         # kerb stands exactly on a step of the ground, and which side the lookup found would shift it by the step's height
-        sx, sz = t[0] * 3, t[1] * 3
+        sx, sz = t[0] * 12, t[1] * 12
         h0 = he.at(c[0] + n[0] * 20 + sx, c[1] + n[1] * 20 + sz)
         for rep in range(1, int(FENCE_REACH // max(run, 1)) + 1):
             for f in group:
