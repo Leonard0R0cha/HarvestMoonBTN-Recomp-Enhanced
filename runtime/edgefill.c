@@ -693,7 +693,113 @@ static void ext_draw(CPU *c, const Ext *e, const View *v, uint32_t table) {
     c->lo = lo;
 }
 
+/* ---- parts the game drops while their polygons are in view. The model renderer (8001C0D4) draws a part of the
+ * area (a cell of its ground) only if the part's point, one point, is inside four planes through the camera (the
+ * test at 8001C1C0, planes at 80061EA8, camera at 80061EC8; the side planes are opened for the wider view). A part
+ * is 1600 across: with its point just outside a plane a good part of it is in view and none of it is drawn, which
+ * shows as black triangles where the wall of a cliff or the ground meets the top, bottom or a corner of the picture.
+ * Here, after the loop, each part the game did not draw whose box is not wholly outside one of the planes is
+ * drawn by the renderer's own routine, as the loop would have: no game time, the registers, the GTE and the
+ * polygon count put back (as the extension below). Only with widescreen (the console's own view is as it was). */
+#define PART_SEEN 0x8001C1C0u     /* (a point): inside the four planes? */
+#define AREA_MODEL 0x80128818u    /* the area's model; +4 its parts' points */
+#define PLANES 0x80061EA8u        /* 4 x (x, y, z) halfwords: the normals, 4096 long */
+#define CAMERA 0x80061EC8u        /* 3 words: the point the test measures from */
+
+static struct { int c[3], h[3]; } part_box[4096];       /* each part's box: middle and half sizes (h < 0: no polygons) */
+static uint32_t part_hash;
+static int part_n = -1;
+
+static void part_boxes(uint32_t table, int n) {
+    for (int i = 0; i < n; i++) {
+        uint32_t obj = table + 28u * (uint32_t)i, verts = table + MEM_R32(obj), off = MEM_R32(obj + 16);
+        int32_t np = (int32_t)MEM_R32(obj + 20), lo[3] = {99999, 99999, 99999}, hi[3] = {-99999, -99999, -99999};
+        for (int j = 0; j < np; j++) {
+            int vo[4], size = packet(MEM_R32(table + off), vo);
+            if (!size) break;
+            for (int k = 0; k < 4 && vo[k] >= 0; k++) {
+                uint32_t v = verts + 8u * MEM_R16(table + off + (uint32_t)vo[k]);
+                for (int a = 0; a < 3; a++) {
+                    int p = (int16_t)MEM_R16(v + 2u * (uint32_t)a);
+                    if (p < lo[a]) lo[a] = p;
+                    if (p > hi[a]) hi[a] = p;
+                }
+            }
+            off += (uint32_t)size;
+        }
+        for (int a = 0; a < 3; a++) {
+            part_box[i].c[a] = (lo[a] + hi[a]) / 2;
+            part_box[i].h[a] = hi[a] < lo[a] ? -1 : (hi[a] - lo[a] + 1) / 2;
+        }
+    }
+}
+
+static void wide_parts(CPU *c) {
+    static int off = -1;
+    if (off < 0) off = getenv("EF_NO_PARTS") != NULL;
+    uint32_t tmd = c->r[19], table = tmd + 12u;                /* s3: the model being drawn */
+    if (off || !g_cfg.ws_w || g_view2_run || tmd != MEM_R32(AREA_MODEL)) return;
+    int32_t n = (int32_t)MEM_R32(tmd + 8u);
+    if (n <= 0 || n > 4096) return;
+    uint32_t points = c->r[16] - 8u * (uint32_t)n;             /* s0 walked past the objects' points (as in edge_fill) */
+    uint32_t hash = area_hash_of(table, points, n);
+    if (hash != part_hash || n != part_n) { part_boxes(table, n); part_hash = hash; part_n = n; }
+
+    int16_t nrm[4][3];
+    int32_t cam[3];
+    for (int k = 0; k < 4; k++) for (int a = 0; a < 3; a++) nrm[k][a] = (int16_t)MEM_R16(PLANES + 6u * (uint32_t)k + 2u * (uint32_t)a);
+    for (int a = 0; a < 3; a++) cam[a] = (int32_t)MEM_R32(CAMERA + 4u * (uint32_t)a);
+
+    int todo[4096], ntodo = 0;
+    for (int i = 0; i < n; i++) {                              /* the box is not wholly outside a plane */
+        if (part_box[i].h[0] < 0) continue;
+        int in = 1;
+        for (int k = 0; k < 4 && in; k++) {
+            int64_t dot = 0, slack = 0;
+            for (int a = 0; a < 3; a++) {
+                dot += (int64_t)nrm[k][a] * (cam[a] - part_box[i].c[a]);
+                slack += (int64_t)abs(nrm[k][a]) * part_box[i].h[a];
+            }
+            in = dot + slack >= 0;
+        }
+        if (in) todo[ntodo++] = i;
+    }
+    if (!ntodo) return;
+
+    static uint8_t *gte_keep;
+    if (!gte_keep) gte_keep = malloc(gte_state_size());
+    if (!gte_keep) return;
+    gte_save_state(gte_keep);
+    uint32_t regs[32], hi = c->hi, lo = c->lo, scale = g_cycle_scale, gp = c->r[28], sp = c->r[29];
+    uint16_t polys_drawn = MEM_R16(gp + GP_POLYS);
+    memcpy(regs, c->r, sizeof regs);
+    uint32_t set = MEM_R32(DRAW_SET), limit = MEM_R32(set + 292) + PRIM_ROOM - PRIM_KEEP;
+    g_cycle_scale = 0;
+    int drawn = 0;
+    for (int q = 0; q < ntodo; q++) {
+        int i = todo[q];
+        if (MEM_R32(set + 280) + 64u > limit) break;
+        c->r[29] = sp - 0x80;
+        c->r[4] = points + 8u * (uint32_t)i;                   /* the game's own test of the part's point: drawn already if it passes */
+        call_addr(c, PART_SEEN);
+        if (c->r[2]) continue;
+        c->r[29] = sp - 0x80;
+        c->r[4] = table;
+        c->r[5] = table + 28u * (uint32_t)i;
+        call_addr(c, PART_DRAW);
+        drawn++;
+    }
+    g_cycle_scale = scale;
+    if (getenv("EF_DEBUG_PARTS")) LOGI("wide parts: %d of %d parts in the planes by box, %d drawn that the game dropped", ntodo, n, drawn);
+    MEM_W16(gp + GP_POLYS, polys_drawn);
+    gte_load_state(gte_keep);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+}
+
 void edge_fill(CPU *c) {
+    wide_parts(c);
     const char *dir = export_dir();
     int fill = g_cfg.edgefill && g_cfg.ws_w, authored = g_cfg.mapext && g_cfg.ws_w;
     if (getenv("EF_DEBUG_EXT")) { static int last = -1; int st = g_view2_run ? 1 : !outdoor((int16_t)MEM_R16(AREA_KIND)) ? 2 : 0; if (st != last) { last = st; LOGI("edge_fill: state %d (1 second view, 2 not outdoor, 0 runs), area kind %d", st, (int16_t)MEM_R16(AREA_KIND)); } }
