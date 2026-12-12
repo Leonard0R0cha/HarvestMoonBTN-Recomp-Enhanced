@@ -921,3 +921,8 @@ Nothing from the game is shipped: you make the files from your own copy.
    (the same drawing path as `edgefill`: sorted, culled and made into in-between pictures like the area itself).
    Areas without a file keep `edgefill`. The file is read when the area is first drawn, so restart the game after changing it.
 
+Without Blender, `python tools/blender/gen_extension.py <id>.json <id>.hmx` carries the ground on from its outer edge
+(a starting point; `--help` lists its options), and `tools/blender/gen_backdrop.py` goes on a far backdrop wall that the
+original ends too soon for a wide view (the summit's hills: `--tsb 134 --obj-max 85`): its ends are repeated by one
+period of its picture, and a few rows of its last texels go under it.
+
