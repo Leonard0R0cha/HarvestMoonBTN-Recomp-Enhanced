@@ -65,10 +65,10 @@
 #define SPOTS 8192
 
 /* the open-air areas, by AREA_KIND: 1 the farm, 8 the village by the farm (Ranch, the Poultry Farm
- * road), 12 the way up the mountain, 20, 26, 29 and 39 the town's streets, 34 the road from the
+ * road), 12 and 13 the way up the mountain, 20, 26, 29 and 39 the town's streets, 34 the road from the
  * farm, 42 Rose Square, 44 the beach, 48 the Poultry Farm. The house (2), the barn and coop (5, 4), the greenhouse
  * (6) and the town's houses are rooms. Not listed: no fill (as before). */
-static const int16_t outdoor_kinds[] = {1, 8, 12, 20, 26, 29, 34, 39, 42, 44, 48};
+static const int16_t outdoor_kinds[] = {1, 8, 12, 13, 20, 26, 29, 34, 39, 42, 44, 48};
 
 typedef struct { int16_t x, z; int x0, x1, y0, y1, z0, z1, first, count, rise_x, rise_z, slack_x, slack_z; } Column;
 typedef struct { int col, dx, dy, dz, depth; } Copy;
@@ -573,7 +573,7 @@ static void ext_draw(CPU *c, const Ext *e, const View *v, uint32_t table) {
         int depth = in_view(v, b[0], b[1], b[2], b[3], b[4], b[5]);
         if (depth >= 0) { list[n].depth = depth; list[n].idx = i; n++; }
     }
-    if (!n) return;
+    if (!n) { if (getenv("EF_DEBUG_EXT")) LOGI("map extension: nothing in view, camera t %d,%d,%d", v->t[0], v->t[1], v->t[2]); return; }
     qsort(list, (size_t)n, sizeof list[0], by_depth_ext);
     static uint8_t *gte_keep;
     if (!gte_keep) gte_keep = malloc(gte_state_size());
@@ -605,6 +605,7 @@ static void ext_draw(CPU *c, const Ext *e, const View *v, uint32_t table) {
 void edge_fill(CPU *c) {
     const char *dir = export_dir();
     int fill = g_cfg.edgefill && g_cfg.ws_w, authored = g_cfg.mapext && g_cfg.ws_w;
+    if (getenv("EF_DEBUG_EXT")) { static int last = -1; int st = g_view2_run ? 1 : !outdoor((int16_t)MEM_R16(AREA_KIND)) ? 2 : 0; if (st != last) { last = st; LOGI("edge_fill: state %d (1 second view, 2 not outdoor, 0 runs), area kind %d", st, (int16_t)MEM_R16(AREA_KIND)); } }
     if ((!fill && !authored && !dir) || g_view2_run || !outdoor((int16_t)MEM_R16(AREA_KIND))) return;
     uint32_t tmd = c->r[19], table = tmd + 12u;               /* s3: the TMD */
     int32_t n = (int32_t)MEM_R32(tmd + 8u);
@@ -614,6 +615,7 @@ void edge_fill(CPU *c) {
     uint32_t hash = area_hash_of(table, points, n);
     if (dir && export_due(hash)) area_export(dir, table, points, n, hash, (int16_t)MEM_R16(AREA_KIND));
     const Ext *authored_ext = authored ? ext_for(hash) : NULL;
+    if (getenv("EF_DEBUG_EXT")) { static uint32_t last; if (hash != last) { last = hash; LOGI("edge_fill: area %08x kind %d, %d objects, %s", hash, (int16_t)MEM_R16(AREA_KIND), n, authored_ext ? "extension" : "no extension"); } }
     if (!fill && !authored_ext) return;
 
     View v;
