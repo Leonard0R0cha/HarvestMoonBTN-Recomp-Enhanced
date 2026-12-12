@@ -121,6 +121,7 @@ GROUND_SHARE = 0.7
 TEX_RULE = False       # --ground-tex: the lower threshold only for faces whose texture the flat ground uses
 SLIVER = 0            # --sliver K: a ring face whose longest edge squared is over K times its area is dropped (a spike over a rock face)
 EXTRUDE = []           # --extrude: [(x0, x1, z0, z1, dx, dz, n)]
+SKIP_TEX = set()       # --skip-tex: {(tsb, cba)} whose polygons the carried ground leaves out
 FOLD_WALLS = False     # --fold-walls: a ring face over a steep face's footprint (a rock slope) is dropped too
 WALL_NEAR = 0          # --wall-skip N: no ground carried outward from an edge with a steep face this near (xz) outside
 
@@ -144,7 +145,7 @@ def load(path):
                 d["polys"].append(c)
     faces, steep, rows = [], [], []
     for p in d["polys"]:
-        if "uv" not in p:
+        if "uv" not in p or (p["tsb"], p["cba"]) in SKIP_TEX:
             continue
         pts = [V[i] for i in p["v"]]
         loop = [0, 1, 3, 2] if len(pts) == 4 else [0, 1, 2]
@@ -563,7 +564,7 @@ def fences(steep, verts, out, edges0, tops=(), log=print):
 
 
 def main():
-    global GROUND_SLOPE, FENCE_H, SLOPE_MAX, TEX_RULE, WALL_NEAR, SLIVER, FOLD_WALLS, EXTRUDE
+    global GROUND_SLOPE, FENCE_H, SLOPE_MAX, TEX_RULE, WALL_NEAR, SLIVER, FOLD_WALLS, EXTRUDE, SKIP_TEX
     ap = argparse.ArgumentParser()
     ap.add_argument("json")
     ap.add_argument("hmx")
@@ -576,6 +577,7 @@ def main():
     ap.add_argument("--sliver", type=float, default=0, help="drop ring faces whose longest edge squared is over this many times their area (a spike; try 12)")
     ap.add_argument("--fold-walls", action="store_true", help="drop ring faces lying over a steep face's footprint (a rock slope), as over ground")
     ap.add_argument("--extrude", action="append", default=[], metavar="X0:X1:Z0:Z1:DX:DZ:N", help="the polygons whose middle is in this box, copied N times, each shifted by DX, DZ more: goes on a stretch the original cuts off (a cliff stair)")
+    ap.add_argument("--skip-tex", action="append", default=[], metavar="TSB:CBA", help="leave out the polygons with this texture page and CLUT (tree leaves: flat, so they count as ground, but far above it, and carried out they float); e.g. 134:15828 in the lumberjack's wood")
     ap.add_argument("--black-max", type=float, default=0, metavar="F", help="the triangles whose texture is this share (0..1; try 0.5) or more black or transparent (a cave-dark rock face: seen at the edge a black triangle) take the texture of the nearest other triangle instead")
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
@@ -592,6 +594,7 @@ def main():
     SLIVER = a.sliver
     FOLD_WALLS = a.fold_walls
     EXTRUDE = [tuple(int(x) for x in e.split(":")) for e in a.extrude]
+    SKIP_TEX = {tuple(int(x) for x in e.split(":")) for e in a.skip_tex}
     d, V, faces, steep = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
