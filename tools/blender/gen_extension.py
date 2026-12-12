@@ -115,13 +115,19 @@ class Grid:
         return False
 
 
-GROUND_SLOPE = 0.7     # a face is ground when its normal's y is at least this share of its length (0.7: up to 45 degrees)
+GROUND_SLOPE = 0.7     # a face is ground when its normal's y is at least this share of its length (0.7: up to 45 degrees);
+                       # lower: a face of that steepness still counts when its texture is one the flat ground uses (a rock face does not)
+GROUND_SHARE = 0.7
+TEX_RULE = False       # --ground-tex: the lower threshold only for faces whose texture the flat ground uses
+SLIVER = 0            # --sliver K: a ring face whose longest edge squared is over K times its area is dropped (a spike over a rock face)
+FOLD_WALLS = False     # --fold-walls: a ring face over a steep face's footprint (a rock slope) is dropped too
+WALL_NEAR = 0          # --wall-skip N: no ground carried outward from an edge with a steep face this near (xz) outside
 
 
 def load(path):
     d = json.load(open(path))
     V = [tuple(v) for v in d["vertices"]]
-    faces, steep = [], []
+    faces, steep, rows = [], [], []
     for p in d["polys"]:
         if "uv" not in p:
             continue
@@ -138,8 +144,17 @@ def load(path):
         rgb = [tuple(c) for c in p["rgb"]]
         if len(rgb) < len(pts):
             rgb = rgb * len(pts)
-        (steep if abs(n[1]) / nl < GROUND_SLOPE else faces).append({"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
-                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop, "obj": p.get("obj")})
+        rows.append((abs(n[1]) / nl, {"v": p["v"], "pts": pts, "uv": [tuple(u) for u in p["uv"]], "rgb": rgb, "tsb": p["tsb"], "cba": p["cba"],
+                      "hdr": (p["mode"] << 24) | (p["flag"] << 16) | p.get("lo", 0), "loop": loop, "obj": p.get("obj")}))
+    # the textures the flat ground uses (most of their faces up to 45 degrees)
+    cnt = defaultdict(lambda: [0, 0])
+    for share, f in rows:
+        c = cnt[(f["tsb"], f["cba"])]
+        c[0] += 1; c[1] += share >= GROUND_SHARE
+    flat = {k for k, c in cnt.items() if c[1] * 2 >= c[0]}
+    for share, f in rows:
+        low = share >= GROUND_SLOPE and (not TEX_RULE or (f["tsb"], f["cba"]) in flat)
+        (faces if share >= GROUND_SHARE or low else steep).append(f)
     return d, V, faces, steep
 
 
@@ -214,7 +229,7 @@ def unify_grass(strips, folder, hash_hex, log=print):
     log("grass strips unified: %d" % n)
 
 
-def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
+def build(faces, reach, budget, log=print, folder=None, hash_hex=None, steep=()):
     verts, vkey = [], {}
 
     def vid(p):
@@ -232,6 +247,13 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
         for i in range(len(loop)):
             a, b = loop[i], loop[(i + 1) % len(loop)]
             edges[frozenset(((a[0], a[2]), (b[0], b[2])))].append((fi, i))
+    walls = Grid()
+    wall_polys = []
+    for f in steep:
+        loop = [(f["pts"][k][0], f["pts"][k][2]) for k in f["loop"]]
+        if abs(area2(loop)) > 2000:
+            walls.add(loop)
+            wall_polys.append(loop)
     xs = [p[0] for f in faces for p in f["pts"]]; zs = [p[2] for f in faces for p in f["pts"]]
     box = (min(xs) - 1, max(xs) + 1, min(zs) - 1, max(zs) + 1)
 
@@ -267,6 +289,8 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
         if dot(n, (mid[0] - cx, mid[1] - cz)) < 0:
             n = (-n[0], -n[1])
         if not open_outside(mid, n):
+            continue
+        if WALL_NEAR and any(walls.hit((mid[0] + n[0] * t, mid[1] + n[1] * t)) for t in (12, WALL_NEAR / 2, WALL_NEAR)):
             continue
         # inner neighbours: the loop corner before a and after b (a triangle: its one other corner)
         if m == 4:
@@ -351,6 +375,9 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
     # a far ring of a concave edge can turn back over the ground or the rings it grew from: that would stand out of it
     # as a shard. Ring by ring, a face whose middle is on what is already there is dropped.
     seen = ground
+    if FOLD_WALLS:
+        for loop in wall_polys:
+            seen.add(loop)
     kept = []
     for r in sorted({f["ring"] for f in out_faces}):
         mine = [f for f in out_faces if f["ring"] == r]
@@ -374,6 +401,19 @@ def build(faces, reach, budget, log=print, folder=None, hash_hex=None):
             flipped += 1
     if flipped:
         log("faces wound the wrong way, flipped: %d" % flipped)
+    if SLIVER:
+        def thin(f):
+            q = [verts[i] for i in f["v"]]
+            e = [tuple(q[(k + 1) % 3][j] - q[k][j] for j in range(3)) for k in range(3)]
+            cr = (e[0][1] * e[1][2] - e[0][2] * e[1][1], e[0][2] * e[1][0] - e[0][0] * e[1][2], e[0][0] * e[1][1] - e[0][1] * e[1][0])
+            area = math.sqrt(sum(c * c for c in cr)) / 2
+            longest = max(sum(c * c for c in v) for v in e)
+            return longest > SLIVER * max(area, 1.0)
+        n0 = len(kept)
+        kept = [f for f in kept if not thin(f)]
+        if len(kept) != n0:
+            log("slivers dropped: %d" % (n0 - len(kept)))
+        out_faces = kept
     return verts, out_faces, edges0
 
 
@@ -508,7 +548,7 @@ def fences(steep, verts, out, edges0, tops=(), log=print):
 
 
 def main():
-    global GROUND_SLOPE, FENCE_H, SLOPE_MAX
+    global GROUND_SLOPE, FENCE_H, SLOPE_MAX, TEX_RULE, WALL_NEAR, SLIVER, FOLD_WALLS
     ap = argparse.ArgumentParser()
     ap.add_argument("json")
     ap.add_argument("hmx")
@@ -516,6 +556,10 @@ def main():
     ap.add_argument("--ground-slope", type=float, default=GROUND_SLOPE, help="the share of a face's normal that must point up for it to count as ground (0.7: up to 45 degrees; lower for a hillside)")
     ap.add_argument("--fence-h", type=int, default=FENCE_H, help="steep faces at most this tall are carried outward as fences (a hillside's step needs more)")
     ap.add_argument("--slope-max", type=float, default=SLOPE_MAX, help="the steepest the carried ground may go on falling or rising (0.3; less where the edge is a cliff)")
+    ap.add_argument("--ground-tex", action="store_true", help="the lower --ground-slope only for faces whose texture the flat ground uses")
+    ap.add_argument("--wall-skip", type=int, default=0, metavar="UNITS", help="carry no ground out from an edge with a steep face (rock) this near outside it")
+    ap.add_argument("--sliver", type=float, default=0, help="drop ring faces whose longest edge squared is over this many times their area (a spike; try 12)")
+    ap.add_argument("--fold-walls", action="store_true", help="drop ring faces lying over a steep face's footprint (a rock slope), as over ground")
     ap.add_argument("--budget", type=int, default=9000)
     ap.add_argument("--preview")
     ap.add_argument("--no-fences", action="store_true", help="do not carry fences, walls and hedges at the edge outward")
@@ -526,10 +570,14 @@ def main():
     GROUND_SLOPE = a.ground_slope
     FENCE_H = a.fence_h
     SLOPE_MAX = a.slope_max
+    TEX_RULE = a.ground_tex
+    WALL_NEAR = a.wall_skip
+    SLIVER = a.sliver
+    FOLD_WALLS = a.fold_walls
     d, V, faces, steep = load(a.json)
     ground = drop_covered(faces)
     print("ground faces: %d of %d textured" % (len(ground), len(faces)))
-    verts, out, edges0 = build(ground, a.reach, a.budget, folder=os.path.dirname(os.path.abspath(a.json)), hash_hex=d["hash"])
+    verts, out, edges0 = build(ground, a.reach, a.budget, folder=os.path.dirname(os.path.abspath(a.json)), hash_hex=d["hash"], steep=steep)
     vkey = {v: i for i, v in enumerate(verts)}
     for spec in a.copy:
         n, dx, dz = (int(x) for x in spec.split(":"))
