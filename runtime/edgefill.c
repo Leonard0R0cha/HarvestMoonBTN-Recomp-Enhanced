@@ -693,7 +693,166 @@ static void ext_draw(CPU *c, const Ext *e, const View *v, uint32_t table) {
     c->lo = lo;
 }
 
+/* ---- parts the game drops while their polygons are in view. The model renderer (8001C0D4) draws a part of the
+ * area (a cell of its ground) only if the part's point, one point, is inside four planes through the camera (the
+ * test at 8001C1C0, planes at 80061EA8, camera at 80061EC8; the side planes are opened for the wider view). A part
+ * is 1600 across: with its point just outside a plane a good part of it is in view and none of it is drawn, which
+ * shows as black triangles where the wall of a cliff or the ground meets the top, bottom or a corner of the picture.
+ * Here, after the loop, each part the game did not draw whose box is not wholly outside one of the planes is
+ * looked at polygon by polygon, and each polygon that is in the picture (the extension's test) is drawn by the
+ * renderer's own routine, one at a time, as the loop would have: no game time, the registers, the GTE and the
+ * polygon count put back (as the extension below). Whole parts are not drawn: the planes are loose and most of a
+ * part is out of the picture, and the primitive buffer (96000 bytes, the game's own drawing in a town street takes
+ * 70000 of it) has no room for that; with it full the extension past the edge was left out and the ground there
+ * showed as black triangles. PARTS_LEAVE of the buffer stays for the extension. Only with widescreen (the
+ * console's own view is as it was). */
+#define PART_SEEN 0x8001C1C0u     /* (a point): inside the four planes? */
+#define AREA_MODEL 0x80128818u    /* the area's model; +4 its parts' points */
+#define PLANES 0x80061EA8u        /* 4 x (x, y, z) halfwords: the normals, 4096 long */
+#define CAMERA 0x80061EC8u        /* 3 words: the point the test measures from */
+#define PARTS_LEAVE 8000u         /* the primitive buffer's room left for the extension */
+
+static struct { int c[3], h[3]; } part_box[4096];       /* each part's box: middle and half sizes (h < 0: no polygons) */
+static uint32_t part_hash;
+static int part_n = -1;
+
+static void part_boxes(uint32_t table, int n) {
+    for (int i = 0; i < n; i++) {
+        uint32_t obj = table + 28u * (uint32_t)i, verts = table + MEM_R32(obj), off = MEM_R32(obj + 16);
+        int32_t np = (int32_t)MEM_R32(obj + 20), lo[3] = {99999, 99999, 99999}, hi[3] = {-99999, -99999, -99999};
+        for (int j = 0; j < np; j++) {
+            int vo[4], size = packet(MEM_R32(table + off), vo);
+            if (!size) break;
+            for (int k = 0; k < 4 && vo[k] >= 0; k++) {
+                uint32_t v = verts + 8u * MEM_R16(table + off + (uint32_t)vo[k]);
+                for (int a = 0; a < 3; a++) {
+                    int p = (int16_t)MEM_R16(v + 2u * (uint32_t)a);
+                    if (p < lo[a]) lo[a] = p;
+                    if (p > hi[a]) hi[a] = p;
+                }
+            }
+            off += (uint32_t)size;
+        }
+        for (int a = 0; a < 3; a++) {
+            part_box[i].c[a] = (lo[a] + hi[a]) / 2;
+            part_box[i].h[a] = hi[a] < lo[a] ? -1 : (hi[a] - lo[a] + 1) / 2;
+        }
+    }
+}
+
+/* the view the renderer has set up (the GTE's matrix, translation, projection), the picture widened about its centre */
+static int read_view(View *v) {
+    uint32_t rm[5];
+    for (int k = 0; k < 5; k++) rm[k] = gte_read_ctrl(k);
+    v->r[0] = (int16_t)rm[0]; v->r[1] = (int16_t)(rm[0] >> 16); v->r[2] = (int16_t)rm[1];
+    v->r[3] = (int16_t)(rm[1] >> 16); v->r[4] = (int16_t)rm[2]; v->r[5] = (int16_t)(rm[2] >> 16);
+    v->r[6] = (int16_t)rm[3]; v->r[7] = (int16_t)(rm[3] >> 16); v->r[8] = (int16_t)rm[4];
+    for (int k = 0; k < 3; k++) v->t[k] = (int32_t)gte_read_ctrl(5 + k);
+    v->h = (int32_t)(gte_read_ctrl(26) & 0xFFFFu);
+    int32_t ofx = (int32_t)gte_read_ctrl(24) >> 16, ofy = (int32_t)gte_read_ctrl(25) >> 16;
+    v->left = -gte_widescreen_widen(ofx);
+    v->right = gte_widescreen_widen(320 - ofx);
+    v->top = -ofy;
+    v->bottom = 240 - ofy;
+    return v->h > 0;
+}
+
+/* a box (middle c, half sizes h) that is not wholly outside one of the four planes */
+static int box_in_planes(const int16_t nrm[4][3], const int32_t cam[3], const int c[3], const int h[3]) {
+    for (int k = 0; k < 4; k++) {
+        int64_t dot = 0, slack = 0;
+        for (int a = 0; a < 3; a++) {
+            dot += (int64_t)nrm[k][a] * (cam[a] - c[a]);
+            slack += (int64_t)abs(nrm[k][a]) * h[a];
+        }
+        if (dot + slack < 0) return 0;
+    }
+    return 1;
+}
+
+static void wide_parts(CPU *c) {
+    static int off = -1;
+    if (off < 0) off = getenv("EF_NO_PARTS") != NULL;
+    uint32_t tmd = c->r[19], table = tmd + 12u;                /* s3: the model being drawn */
+    if (off || !g_cfg.ws_w || g_view2_run || tmd != MEM_R32(AREA_MODEL)) return;
+    int32_t n = (int32_t)MEM_R32(tmd + 8u);
+    if (n <= 0 || n > 4096) return;
+    uint32_t points = c->r[16] - 8u * (uint32_t)n;             /* s0 walked past the objects' points (as in edge_fill) */
+    uint32_t hash = area_hash_of(table, points, n);
+    if (hash != part_hash || n != part_n) { part_boxes(table, n); part_hash = hash; part_n = n; }
+
+    int16_t nrm[4][3];
+    int32_t cam[3];
+    for (int k = 0; k < 4; k++) for (int a = 0; a < 3; a++) nrm[k][a] = (int16_t)MEM_R16(PLANES + 6u * (uint32_t)k + 2u * (uint32_t)a);
+    for (int a = 0; a < 3; a++) cam[a] = (int32_t)MEM_R32(CAMERA + 4u * (uint32_t)a);
+
+    int todo[4096], ntodo = 0;
+    for (int i = 0; i < n; i++)                                /* the part's box is not wholly outside a plane */
+        if (part_box[i].h[0] >= 0 && box_in_planes(nrm, cam, part_box[i].c, part_box[i].h)) todo[ntodo++] = i;
+    if (!ntodo) return;
+
+    static uint8_t *gte_keep;
+    if (!gte_keep) gte_keep = malloc(gte_state_size());
+    if (!gte_keep) return;
+    gte_save_state(gte_keep);
+    uint32_t regs[32], hi = c->hi, lo = c->lo, scale = g_cycle_scale, gp = c->r[28], sp = c->r[29];
+    uint16_t polys_drawn = MEM_R16(gp + GP_POLYS);
+    memcpy(regs, c->r, sizeof regs);
+    uint32_t obj = MEM_R32(SAVED_SP) - 0x800u, keep[7];        /* below the game's stack: an object of one polygon, as the extension's */
+    for (int k = 0; k < 7; k++) keep[k] = MEM_R32(obj + 4u * k);
+    /* the primitive buffer is shared with the extension below, which gets its share too */
+    uint32_t set = MEM_R32(DRAW_SET), limit = MEM_R32(set + 292) + PRIM_ROOM - PRIM_KEEP - PARTS_LEAVE;
+    g_cycle_scale = 0;
+    int drawn = 0, npart = 0;
+    View view;
+    if (!read_view(&view)) { g_cycle_scale = scale; return; }
+    int cut = 0;
+    for (int q = 0; q < ntodo; q++) {
+        int i = todo[q];
+        c->r[29] = sp - 0x80;
+        c->r[4] = points + 8u * (uint32_t)i;                   /* the game's own test of the part's point: drawn already if it passes */
+        call_addr(c, PART_SEEN);
+        if (c->r[2]) continue;
+        uint32_t from = table + 28u * (uint32_t)i, verts = table + MEM_R32(from), poff = MEM_R32(from + 16);
+        int32_t np = (int32_t)MEM_R32(from + 20), did = 0;
+        for (int j = 0; j < np; j++) {                         /* only the polygons that can be in view */
+            int vo[4], size = packet(MEM_R32(table + poff), vo), lo3[3] = {99999, 99999, 99999}, hi3[3] = {-99999, -99999, -99999};
+            if (!size) break;
+            for (int k = 0; k < 4 && vo[k] >= 0; k++) {
+                uint32_t v = verts + 8u * MEM_R16(table + poff + (uint32_t)vo[k]);
+                for (int a = 0; a < 3; a++) {
+                    int pv = (int16_t)MEM_R16(v + 2u * (uint32_t)a);
+                    if (pv < lo3[a]) lo3[a] = pv;
+                    if (pv > hi3[a]) hi3[a] = pv;
+                }
+            }
+            uint32_t this_off = poff;
+            poff += (uint32_t)size;
+            if (in_view(&view, lo3[0], hi3[0], lo3[1], hi3[1], lo3[2], hi3[2]) < 0) continue;
+            if (MEM_R32(set + 280) + 64u > limit) { cut++; continue; }
+            for (int k = 0; k < 7; k++) MEM_W32(obj + 4u * k, MEM_R32(from + 4u * k));
+            MEM_W32(obj + 16, this_off);
+            MEM_W32(obj + 20, 1);
+            c->r[29] = sp - 0x80;
+            c->r[4] = table;
+            c->r[5] = obj;
+            call_addr(c, PART_DRAW);
+            drawn++, did = 1;
+        }
+        npart += did;
+    }
+    g_cycle_scale = scale;
+    if (getenv("EF_DEBUG_PARTS")) LOGI("wide parts: %d of %d parts in the planes by box, %d polygons of %d parts drawn that the game dropped, buffer %u of %u, %d left out for want of room", ntodo, n, drawn, npart, MEM_R32(set + 280) - MEM_R32(set + 292), limit - MEM_R32(set + 292), cut);
+    for (int k = 0; k < 7; k++) MEM_W32(obj + 4u * k, keep[k]);
+    MEM_W16(gp + GP_POLYS, polys_drawn);
+    gte_load_state(gte_keep);
+    memcpy(c->r, regs, sizeof regs);
+    c->hi = hi;
+    c->lo = lo;
+}
+
 void edge_fill(CPU *c) {
+    wide_parts(c);
     const char *dir = export_dir();
     int fill = g_cfg.edgefill && g_cfg.ws_w, authored = g_cfg.mapext && g_cfg.ws_w;
     if (getenv("EF_DEBUG_EXT")) { static int last = -1; int st = g_view2_run ? 1 : !outdoor((int16_t)MEM_R16(AREA_KIND)) ? 2 : 0; if (st != last) { last = st; LOGI("edge_fill: state %d (1 second view, 2 not outdoor, 0 runs), area kind %d", st, (int16_t)MEM_R16(AREA_KIND)); } }
@@ -710,19 +869,7 @@ void edge_fill(CPU *c) {
     if (!fill && !authored_ext) return;
 
     View v;
-    uint32_t rm[5];
-    for (int k = 0; k < 5; k++) rm[k] = gte_read_ctrl(k);
-    v.r[0] = (int16_t)rm[0]; v.r[1] = (int16_t)(rm[0] >> 16); v.r[2] = (int16_t)rm[1];
-    v.r[3] = (int16_t)(rm[1] >> 16); v.r[4] = (int16_t)rm[2]; v.r[5] = (int16_t)(rm[2] >> 16);
-    v.r[6] = (int16_t)rm[3]; v.r[7] = (int16_t)(rm[3] >> 16); v.r[8] = (int16_t)rm[4];
-    for (int k = 0; k < 3; k++) v.t[k] = (int32_t)gte_read_ctrl(5 + k);
-    v.h = (int32_t)(gte_read_ctrl(26) & 0xFFFFu);
-    int32_t ofx = (int32_t)gte_read_ctrl(24) >> 16, ofy = (int32_t)gte_read_ctrl(25) >> 16;
-    v.left = -gte_widescreen_widen(ofx);                 /* the picture, 320 x 240, widened about the centre */
-    v.right = gte_widescreen_widen(320 - ofx);
-    v.top = -ofy;
-    v.bottom = 240 - ofy;
-    if (v.h <= 0) return;
+    if (!read_view(&v)) return;
     if (authored_ext) { ext_draw(c, authored_ext, &v, table); return; }       /* the authored ground, instead of the copies */
     if (hash != area_hash || n != area_n) { build(table, points, n); area_hash = hash; area_n = n; }
 

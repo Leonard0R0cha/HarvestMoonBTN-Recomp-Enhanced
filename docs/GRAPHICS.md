@@ -354,6 +354,27 @@ A hook on the two loads of the side angles (8001D45C, 8001D4A4) widens them so t
 tangent grows like the view (−108 → −143 for 16:9). The polygons' own screen test (8001D21C)
 is loose (x −20…398) and works on squeezed coordinates, so it needs nothing.
 
+**Finding: black triangles at the top, bottom and corners (mountain).** On the mountain areas,
+black wedges were cut into the cliffs at the top corners, along the top edge
+and in a bottom corner, only with widescreen. It is the same part test (8001C1C0) as above, not
+the extension, the polygon test, the GPU's size limit or the back-face cull (each ruled out by
+counting; forcing the test to pass removed every wedge). The side planes are widened but the top
+and bottom ones are not, and a part there is a cell of 1600 units whose polygons reach well past
+its centre point, so a cell whose centre is just outside a plane while most of it is in view is
+dropped whole. On a flat field that is a thin strip; on a cliff it is a triangle. `edge_fill`
+now runs `wide_parts` first: it takes the bounding box of each part (from the model, once per
+area), keeps the parts whose box is not wholly outside any of the four planes, asks the game's
+own test about each and, for the ones it dropped, draws through the game's own part routine the
+polygons that are in the picture (the extension's `in_view` test), one at a time. Only the
+primitive buffer and ordering table change, no game state. `EF_NO_PARTS=1` turns it off,
+`EF_DEBUG_PARTS=1` logs how many it added. Without widescreen nothing runs.
+
+The first version drew whole parts and made new black triangles in the town streets: the
+primitive buffer is 96000 bytes a frame, the game's own drawing there already takes about 70000,
+whole parts took the rest, and the extension past the edge (drawn after) found no room. So the
+polygons are chosen one by one (62 instead of about 275 in the frame that failed) and 8000 bytes
+(`PARTS_LEAVE`) stay for the extension.
+
 **Finding: field objects popping in at the top corners.** On the farm, weeds, rocks and
 branches in the top corners of the wider view appeared and disappeared as the view moved. The
 farm's field object loop (800D93C8) draws only the tiles within 3600 units of the view's centre
