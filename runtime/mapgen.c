@@ -1078,3 +1078,256 @@ int mg_unpack(const uint8_t *b, size_t size, uint32_t hash, Ext *e) {
     e->nverts = (int)nv; e->npolys = (int)np;
     return 1;
 }
+
+/* ---- patches: <hash>.hmxp, the hand-made fixes to a generated extension, as deltas only (no polygon or texture of the
+ * game is in one). Text, one record a line, '#' starts a comment:
+ *   HMXP1 <hash, 8 hex digits>                                  first line
+ *   M x y z  X Y Z          the vertex at (x, y, z) goes to (X, Y, Z) (every vertex of the generated extension there)
+ *   U cx cy cz  vx vy vz  u v   the polygon whose middle is at (cx, cy, cz): its corner at (vx, vy, vz) reads (u, v)
+ *   R cx cy cz  nv          the polygon with nv corners whose middle is at (cx, cy, cz) is left out
+ *   A hdr tsb cba nv  x y z u v r g b  (nv times)   a polygon is added (hdr, tsb, cba in hex or decimal)
+ * Places are where the generated extension has them, not numbers in its lists, so a patch still fits when the order of
+ * the generator's polygons changes; a place with nothing within PATCH_NEAR of it is skipped (and counted off). Records are
+ * found against the extension as generated, then applied: moves, UVs, removals, additions. A file that is not a patch for
+ * this area, or has a line that does not parse, changes nothing. */
+#define PATCH_NEAR 24
+#define PATCH_MAX 100000
+
+typedef struct { char op; int a[8]; uint32_t hdr; int tsb, cba, nv; int p[4][5]; int rgb[4][3]; } PRec;
+
+static int parse_ints(char **s, int *v, int n) {
+    for (int i = 0; i < n; i++) {
+        char *e;
+        long x = strtol(*s, &e, 10);
+        if (e == *s) return 0;
+        v[i] = (int)x; *s = e;
+    }
+    return 1;
+}
+
+static int parse_rec(char *line, PRec *r) {
+    while (*line == ' ' || *line == '\t') line++;
+    memset(r, 0, sizeof *r);
+    r->op = *line;
+    char *s = line + 1;
+    switch (r->op) {
+    case 'M': return parse_ints(&s, r->a, 6);
+    case 'U': return parse_ints(&s, r->a, 8) && r->a[6] >= 0 && r->a[6] < 256 && r->a[7] >= 0 && r->a[7] < 256;
+    case 'R': return parse_ints(&s, r->a, 4) && (r->a[3] == 3 || r->a[3] == 4);
+    case 'A': {
+        char *e;
+        r->hdr = (uint32_t)strtoul(s, &e, 0); if (e == s) return 0; s = e;
+        long t = strtol(s, &e, 0); if (e == s) return 0; r->tsb = (int)t; s = e;
+        t = strtol(s, &e, 0); if (e == s) return 0; r->cba = (int)t; s = e;
+        if (!parse_ints(&s, &r->nv, 1) || (r->nv != 3 && r->nv != 4)) return 0;
+        for (int k = 0; k < r->nv; k++) {
+            if (!parse_ints(&s, r->p[k], 5) || !parse_ints(&s, r->rgb[k], 3)) return 0;
+            if (r->p[k][3] < 0 || r->p[k][3] > 255 || r->p[k][4] < 0 || r->p[k][4] > 255) return 0;
+            for (int a = 0; a < 3; a++) if (r->rgb[k][a] < 0 || r->rgb[k][a] > 255) return 0;
+            for (int a = 0; a < 3; a++) if (r->p[k][a] < -32768 || r->p[k][a] > 32767) return 0;
+        }
+        return 1;
+    }
+    }
+    return 0;
+}
+
+static int64_t d2(const int16_t *p, int x, int y, int z) {
+    int64_t dx = p[0] - x, dy = p[1] - y, dz = p[2] - z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
+static void centre(const Ext *e, const ExtPoly *q, int c[3]) {
+    for (int a = 0; a < 3; a++) {
+        int s = 0;
+        for (int k = 0; k < q->nv; k++) s += e->vert[q->v[k]][a];
+        c[a] = (int)lrint((double)s / q->nv);
+    }
+}
+
+/* the polygon whose middle is nearest (cx, cy, cz) within PATCH_NEAR (nv 0: of any size), lowest number on a tie; -1 if none */
+static int near_poly(const Ext *e, int cx, int cy, int cz, int nv) {
+    int best = -1;
+    int64_t bd = (int64_t)PATCH_NEAR * PATCH_NEAR + 1;
+    for (int i = 0; i < e->npolys; i++) {
+        const ExtPoly *q = &e->poly[i];
+        if (nv && q->nv != nv) continue;
+        int c[3];
+        centre(e, q, c);
+        int16_t p[3] = {(int16_t)c[0], (int16_t)c[1], (int16_t)c[2]};
+        int64_t d = d2(p, cx, cy, cz);
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+
+int mg_patch_apply(Ext *e, const uint8_t *bytes, size_t size, uint32_t hash, MgPatchStats *st) {
+    MgPatchStats z = {0, 0, 0, 0, 0}, *s = st ? st : &z;
+    *s = z;
+    if (!e || !bytes || size < 15 || size > (16u << 20)) return 0;
+    char *text = malloc(size + 1);
+    PRec *rec = malloc(sizeof *rec * PATCH_MAX);
+    if (!text || !rec) { free(text); free(rec); return 0; }
+    memcpy(text, bytes, size); text[size] = 0;
+    int nr = 0, ok = 1, head = 0;
+    char *save = NULL;
+    for (char *line = strtok_r(text, "\r\n", &save); line && ok; line = strtok_r(NULL, "\r\n", &save)) {
+        char *h = strchr(line, '#');
+        if (h) *h = 0;
+        while (*line == ' ' || *line == '\t') line++;
+        if (!*line) continue;
+        if (!head) {
+            unsigned long hv;
+            ok = !strncmp(line, "HMXP1", 5) && sscanf(line + 5, " %lx", &hv) == 1 && (uint32_t)hv == hash;
+            head = 1;
+            continue;
+        }
+        if (nr >= PATCH_MAX || !parse_rec(line, &rec[nr])) { ok = 0; break; }
+        nr++;
+    }
+    free(text);
+    if (!ok || !head) { free(rec); return 0; }
+
+    /* found against the extension as generated */
+    int *poly_of = malloc(sizeof(int) * (size_t)(nr + 1)), *corner_of = malloc(sizeof(int) * (size_t)(nr + 1));
+    char *removed = calloc((size_t)e->npolys + 1, 1);
+    if (!poly_of || !corner_of || !removed) { free(poly_of); free(corner_of); free(removed); free(rec); return 0; }
+    for (int i = 0; i < nr; i++) {
+        PRec *r = &rec[i];
+        poly_of[i] = corner_of[i] = -1;
+        if (r->op == 'U' || r->op == 'R') {
+            int pi = near_poly(e, r->a[0], r->a[1], r->a[2], r->op == 'R' ? r->a[3] : 0);
+            poly_of[i] = pi;
+            if (pi >= 0 && r->op == 'U') {
+                const ExtPoly *q = &e->poly[pi];
+                int64_t bd = (int64_t)PATCH_NEAR * PATCH_NEAR + 1;
+                for (int k = 0; k < q->nv; k++) { int64_t d = d2(e->vert[q->v[k]], r->a[3], r->a[4], r->a[5]); if (d < bd) { bd = d; corner_of[i] = k; } }
+                if (corner_of[i] < 0) poly_of[i] = -1;
+            }
+        }
+    }
+    /* moves: every vertex at the place of the nearest one */
+    int16_t (*oldv)[3] = malloc(sizeof *oldv * (size_t)(e->nverts + 1));
+    if (!oldv) { free(poly_of); free(corner_of); free(removed); free(rec); return 0; }
+    memcpy(oldv, e->vert, sizeof *oldv * (size_t)e->nverts);
+    for (int i = 0; i < nr; i++) {
+        if (rec[i].op != 'M') continue;
+        int best = -1;
+        int64_t bd = (int64_t)PATCH_NEAR * PATCH_NEAR + 1;
+        for (int v = 0; v < e->nverts; v++) { int64_t d = d2(oldv[v], rec[i].a[0], rec[i].a[1], rec[i].a[2]); if (d < bd) { bd = d; best = v; } }
+        if (best < 0) continue;
+        int16_t at[3] = {oldv[best][0], oldv[best][1], oldv[best][2]};
+        for (int v = 0; v < e->nverts; v++)
+            if (oldv[v][0] == at[0] && oldv[v][1] == at[1] && oldv[v][2] == at[2])
+                for (int a = 0; a < 3; a++) e->vert[v][a] = (int16_t)clampi(rec[i].a[3 + a], -32768, 32767);
+        s->moved++;
+    }
+    free(oldv);
+    for (int i = 0; i < nr; i++) {
+        if (poly_of[i] < 0) continue;
+        if (rec[i].op == 'U') { ExtPoly *q = &e->poly[poly_of[i]]; q->uv[corner_of[i]][0] = (uint8_t)rec[i].a[6]; q->uv[corner_of[i]][1] = (uint8_t)rec[i].a[7]; s->uvs++; }
+        else if (rec[i].op == 'R' && !removed[poly_of[i]]) { removed[poly_of[i]] = 1; s->removed++; }
+    }
+    /* additions: vertices at a place the extension has are reused */
+    int nadd = 0, orig = e->npolys;
+    for (int i = 0; i < nr; i++) nadd += rec[i].op == 'A';
+    if (nadd) {
+        int16_t (*nv)[3] = realloc(e->vert, sizeof *nv * (size_t)(e->nverts + 4 * nadd + 1));
+        ExtPoly *np = realloc(e->poly, sizeof *np * (size_t)(e->npolys + nadd + 1));
+        if (nv) e->vert = nv;
+        if (np) e->poly = np;
+        if (nv && np) {
+            for (int i = 0; i < nr; i++) {
+                const PRec *r = &rec[i];
+                if (r->op != 'A' || e->npolys - s->removed + 1 > MG_MAX_POLYS || e->nverts + r->nv > 65535) continue;
+                ExtPoly *q = &e->poly[e->npolys];
+                memset(q, 0, sizeof *q);
+                q->hdr = r->hdr; q->tsb = (uint16_t)r->tsb; q->cba = (uint16_t)r->cba; q->nv = (uint8_t)r->nv;
+                for (int k = 0; k < r->nv; k++) {
+                    int v = 0;
+                    while (v < e->nverts && !(e->vert[v][0] == r->p[k][0] && e->vert[v][1] == r->p[k][1] && e->vert[v][2] == r->p[k][2])) v++;
+                    if (v == e->nverts) { e->vert[v][0] = (int16_t)r->p[k][0]; e->vert[v][1] = (int16_t)r->p[k][1]; e->vert[v][2] = (int16_t)r->p[k][2]; e->nverts++; }
+                    q->v[k] = (uint16_t)v;
+                    q->uv[k][0] = (uint8_t)r->p[k][3]; q->uv[k][1] = (uint8_t)r->p[k][4];
+                    for (int a = 0; a < 3; a++) q->rgb[k][a] = (uint8_t)r->rgb[k][a];
+                }
+                e->npolys++;
+                s->added++;
+            }
+        }
+    }
+    /* left-out polygons go, the rest keep their order; every box from the (moved) vertices */
+    int n = 0;
+    for (int i = 0; i < e->npolys; i++) {
+        if (i < orig && removed[i]) continue;
+        if (n != i) e->poly[n] = e->poly[i];
+        mg_box(&e->poly[n], e->vert);
+        n++;
+    }
+    e->npolys = n;
+    s->ok = 1;
+    free(poly_of); free(corner_of); free(removed); free(rec);
+    return 1;
+}
+
+/* ---- the check: a made-up extension (a 3 x 3 grid of vertices, 4 quads), no game data ---- */
+static int fixture(Ext *e) {
+    memset(e, 0, sizeof *e);
+    e->vert = malloc(sizeof *e->vert * 9); e->poly = malloc(sizeof *e->poly * 4);
+    if (!e->vert || !e->poly) return 0;
+    for (int i = 0; i < 9; i++) { e->vert[i][0] = (int16_t)(i % 3 * 100); e->vert[i][1] = 0; e->vert[i][2] = (int16_t)(i / 3 * 100); }
+    for (int i = 0; i < 4; i++) {
+        int r = i / 2, c = i % 2;
+        ExtPoly *q = &e->poly[i];
+        memset(q, 0, sizeof *q);
+        q->hdr = 0x3D010000u; q->nv = 4; q->tsb = 5; q->cba = 100;
+        q->v[0] = (uint16_t)(r * 3 + c); q->v[1] = (uint16_t)(r * 3 + c + 1); q->v[2] = (uint16_t)((r + 1) * 3 + c); q->v[3] = (uint16_t)((r + 1) * 3 + c + 1);
+        for (int k = 0; k < 4; k++) { q->uv[k][0] = (uint8_t)(c * 10 + k); q->uv[k][1] = (uint8_t)(r * 10 + k); memset(q->rgb[k], 128, 3); }
+    }
+    e->nverts = 9; e->npolys = 4;
+    mg_box(&e->poly[0], e->vert); mg_box(&e->poly[1], e->vert); mg_box(&e->poly[2], e->vert); mg_box(&e->poly[3], e->vert);
+    return 1;
+}
+
+static int same(const Ext *a, const Ext *b) {
+    uint8_t *x = NULL, *y = NULL;
+    size_t nx, ny;
+    int eq = mg_pack(a, 1, &x, &nx) && mg_pack(b, 1, &y, &ny) && nx == ny && !memcmp(x, y, nx);
+    free(x); free(y);
+    return eq;
+}
+
+static int try_patch(Ext *e, const char *text, uint32_t hash, MgPatchStats *st) {
+    return mg_patch_apply(e, (const uint8_t *)text, strlen(text), hash, st);
+}
+
+int mg_selfcheck(void) {
+    Ext base, e;
+    MgPatchStats st;
+    int ok = fixture(&base);
+    /* a patch of nothing changes nothing; so do one for another area, a damaged one, one with places the area lacks */
+    ok = ok && fixture(&e) && try_patch(&e, "HMXP1 000000ab\n# nothing\n", 0xab, &st) && st.ok && same(&e, &base);
+    ok = ok && !try_patch(&e, "HMXP1 000000ac\nM 100 0 100 1 2 3\n", 0xab, &st) && same(&e, &base);
+    ok = ok && !try_patch(&e, "HMXP1 000000ab\nM 100 0 100 1 2 3\nM 1 2\n", 0xab, &st) && same(&e, &base);
+    ok = ok && !try_patch(&e, "garbage\nM 100 0 100 1 2 3\n", 0xab, &st) && !try_patch(&e, "", 0xab, &st) && same(&e, &base);
+    ok = ok && try_patch(&e, "HMXP1 000000ab\nM 9000 9000 9000 1 1 1\nU 9000 9000 9000 0 0 0 1 1\nR 9000 9000 9000 4\n", 0xab, &st) && st.moved == 0 && st.uvs == 0 && st.removed == 0 && same(&e, &base);
+    /* a moved vertex (the polygons that share it follow, their boxes too), a UV, a polygon left out, one added */
+    mg_free(&e);
+    ok = ok && fixture(&e) && try_patch(&e, "HMXP1 000000ab\nM 101 1 99 100 -50 100\n", 0xab, &st) && st.moved == 1 && e.npolys == 4
+        && e.vert[4][1] == -50 && e.poly[0].box[2] == -50 && e.poly[3].box[2] == -50 && e.poly[0].box[3] == 0 && e.vert[0][1] == 0;
+    mg_free(&e);
+    ok = ok && fixture(&e) && try_patch(&e, "HMXP1 000000ab\nU 50 0 50  100 0 100  7 9\nR 150 0 150 4\nA 0x3D010000 5 100 3  0 0 0 1 2 10 20 30  100 0 0 3 4 10 20 30  0 0 100 5 6 10 20 30\n", 0xab, &st)
+        && st.uvs == 1 && st.removed == 1 && st.added == 1 && e.npolys == 4 && e.nverts == 9
+        && e.poly[0].uv[3][0] == 7 && e.poly[0].uv[3][1] == 9 && e.poly[0].uv[0][0] == 0
+        && e.poly[3].nv == 3 && e.poly[3].v[0] == 0 && e.poly[3].v[1] == 1 && e.poly[3].v[2] == 3 && e.poly[3].uv[2][0] == 5 && e.poly[3].rgb[1][2] == 30;
+    /* the same patch twice gives the same result */
+    {
+        Ext f;
+        const char *p = "HMXP1 000000ab\nM 200 0 200 250 -10 250\nA 0x3D010000 5 100 3  0 0 0 1 2 1 1 1  250 -10 250 3 4 1 1 1  0 0 100 5 6 1 1 1\n";
+        mg_free(&e);
+        ok = ok && fixture(&e) && fixture(&f) && try_patch(&e, p, 0xab, &st) && try_patch(&f, p, 0xab, &st) && same(&e, &f) && !same(&e, &base);
+        mg_free(&f);
+    }
+    mg_free(&e); mg_free(&base);
+    return ok;
+}

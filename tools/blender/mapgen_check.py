@@ -145,15 +145,105 @@ def footprint(data, cell=100):
     return cells
 
 
+def apply_c(lib, data, patch_text, hash_value):
+    """the extension (HMX1 bytes) with the patch applied by the game's own code (mapgen.c); None if it refused"""
+    lib.mg_unpack.argtypes = [C.c_char_p, C.c_size_t, C.c_uint32, C.POINTER(Ext)]
+    lib.mg_patch_apply.argtypes = [C.POINTER(Ext), C.c_char_p, C.c_size_t, C.c_uint32, C.c_void_p]
+    lib.mg_pack.argtypes = [C.POINTER(Ext), C.c_uint32, C.POINTER(C.POINTER(C.c_uint8)), C.POINTER(C.c_size_t)]
+    e = Ext()
+    assert lib.mg_unpack(data, len(data), hash_value, C.byref(e)), "base does not unpack"
+    t = patch_text.encode()
+    if not lib.mg_patch_apply(C.byref(e), t, len(t), hash_value, None):
+        return None
+    buf, size = C.POINTER(C.c_uint8)(), C.c_size_t()
+    lib.mg_pack(C.byref(e), hash_value, C.byref(buf), C.byref(size))
+    return bytes(buf[:size.value])
+
+
+def canon(verts, polys):
+    """the polygons as a sorted list of what they look like (no numbering)"""
+    import hmbtn_area as H
+    return sorted((tuple(tuple(verts[i]) for i in p["v"]), tuple(tuple(u) for u in p["uv"]), p["tsb"], p["cba"],
+                   tuple(tuple(c) for c in p["rgb"]), H.norm_hdr(p)) for p in polys)
+
+
+def patchcheck(lib, base_bytes=None, hash_value=0xAB, seed=1, label="made-up area", edits="muraf"):
+    """edit an extension at random (move vertices, set UVs, leave faces out, add faces), make the patch (hmbtn_area.make_patch),
+    apply it with the game's code: the result must be the edit; and a patch of an unedited one must be empty"""
+    import random
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import hmbtn_area as H
+    rnd = random.Random(seed)
+    if base_bytes is None:
+        verts = [(x * 100, rnd.randint(-5, 5), z * 100) for z in range(12) for x in range(12)]
+        polys = []
+        for z in range(11):
+            for x in range(11):
+                a = z * 12 + x
+                if (x + z) % 2:
+                    polys.append({"hdr": 0x3D010000, "v": [a, a + 1, a + 12, a + 13], "tsb": 5, "cba": 100 + x, "uv": [(x, z), (x + 1, z), (x, z + 1), (x + 1, z + 1)], "rgb": [(128, 128, 128)] * 4})
+                else:
+                    polys.append({"hdr": 0x35010000, "v": [a, a + 1, a + 12], "tsb": 5, "cba": 100, "uv": [(x, z), (x + 1, z), (x, z + 1)], "rgb": [(128, 128, 128)] * 3})
+        base_bytes = H.pack_hmx(hash_value, verts, polys)
+    _, bverts, bpolys = H.unpack_hmx(base_bytes)
+    text, n = H.make_patch(hash_value, bverts, bpolys, bverts, bpolys)
+    assert text.count("\n") == 1 and not any(n.values()), "a patch of nothing is not empty: %s" % n
+    got = apply_c(lib, base_bytes, text, hash_value)
+    assert got is not None and canon(*H.unpack_hmx(got)[1:]) == canon(bverts, bpolys), "an empty patch changed the extension"
+    # edits
+    verts = [list(v) for v in bverts]
+    polys = [dict(p, v=list(p["v"]), uv=[tuple(u) for u in p["uv"]], rgb=[tuple(c) for c in p["rgb"]]) for p in bpolys]
+    for _ in range(max(3, len(verts) // 40) if "m" in edits else 0):                          # a vertex moves (every polygon that has it follows)
+        v = rnd.choice(sorted({i for p in polys for i in p["v"]}))
+        old = tuple(verts[v])
+        new = [old[0] + rnd.randint(-60, 60), old[1] + rnd.randint(-60, 60), old[2] + rnd.randint(-60, 60)]
+        for w in range(len(verts)):
+            if tuple(verts[w]) == old:
+                verts[w] = new
+    for _ in range(max(3, len(polys) // 40) if "u" in edits else 0):                          # a corner's UV
+        p = rnd.choice(polys)
+        p["uv"][rnd.randrange(len(p["v"]))] = (rnd.randint(0, 255), rnd.randint(0, 255))
+    for _ in range(max(2, len(polys) // 60) if "r" in edits else 0):   # a face left out
+        polys.pop(rnd.randrange(len(polys)))
+    for _ in range(max(2, len(polys) // 60) if "a" in edits else 0):   # a face added (new corners)
+        verts += [[rnd.randint(-500, 3000), rnd.randint(-100, 100), rnd.randint(-500, 3000)] for _ in range(3)]
+        polys.append({"hdr": 0x35010000, "v": [len(verts) - 3, len(verts) - 2, len(verts) - 1], "tsb": 5, "cba": 100,
+                      "uv": [(rnd.randint(0, 255), rnd.randint(0, 255)) for _ in range(3)], "rgb": [(rnd.randint(0, 255),) * 3] * 3})
+    for _ in range(max(1, len(polys) // 80) if "f" in edits else 0):                          # a face changed in what a patch can't say: out and in
+        p = rnd.choice(polys)
+        p["cba"] = (p["cba"] + 1) & 0xFFFF
+    text, n = H.make_patch(hash_value, bverts, bpolys, [tuple(v) for v in verts], polys)
+    got = apply_c(lib, base_bytes, text, hash_value)
+    assert got is not None, "the game refused a patch it should read"
+    want, have = canon([tuple(v) for v in verts], polys), canon(*H.unpack_hmx(got)[1:])
+    if n["lost"]:                                                      # faces stacked on one middle: the patch can't say which (reported to the author)
+        print("patch round trip (%s): %d changes it could not place, not compared" % (label, n["lost"]))
+        return
+    assert have == want, "%s: the patched extension differs from the edit (%d polygons wanted, %d got)" % (label, len(want), len(have))
+    print("patch round trip ok (%s): %d polygons, %s" % (label, len(polys), ", ".join("%d %s" % (n[k], k) for k in "MURA")))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("folder")
+    ap.add_argument("folder", nargs="?")
     ap.add_argument("--ref")
     ap.add_argument("--hash", nargs="*")
     ap.add_argument("--write")
     ap.add_argument("--no-tex", action="store_true")
+    ap.add_argument("--selfcheck", action="store_true", help="only the patch layer's checks (made-up data; needs no folder; with a folder and --hash also on those areas' generated extensions)")
     a = ap.parse_args()
     lib = build_lib()
+    if a.selfcheck:
+        ok = lib.mg_selfcheck()
+        print("patch layer self-check (C):", "ok" if ok else "FAILED")
+        patchcheck(lib)
+        patchcheck(lib, seed=2)
+        for h in (a.hash or []) if a.folder else []:
+            d = json.load(open(os.path.join(a.folder, h + ".json")))
+            data = generate(lib, d, a.folder, not a.no_tex)
+            for seed in (1, 2, 3):
+                patchcheck(lib, data, int(h, 16), seed, "area %s" % h)
+        sys.exit(0 if ok else 1)
     bad = 0
     for path in sorted(glob.glob(os.path.join(a.folder, "*.json"))):
         h = os.path.basename(path)[:-5]

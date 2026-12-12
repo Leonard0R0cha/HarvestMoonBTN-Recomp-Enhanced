@@ -591,6 +591,17 @@ static const Ext *ext_for(uint32_t hash, uint32_t table, uint32_t points, int n,
     if (ext_wait && --ext_wait == 0) {
         if (generate_ext(table, points, n, hash, kind, &ext)) {
             LOGI("map extension: %d polygons made for area %08x (kind %d)", ext.npolys, hash, kind);
+            char path[1200];
+            size_t size;
+            snprintf(path, sizeof path, "%stextures/maps/%08x.hmxp", exe_dir_path(), hash);
+            uint8_t *patch = read_file(path, &size);
+            if (patch) {
+                MgPatchStats st;
+                if (mg_patch_apply(&ext, patch, size, hash, &st))
+                    LOGI("map extension: patch %s: %d vertices moved, %d UVs set, %d polygons left out, %d added (%d polygons now)", path, st.moved, st.uvs, st.removed, st.added, ext.npolys);
+                else LOGW("map extension: patch %s is not a patch for this area, ignored", path);
+                free(patch);
+            }
         } else {
             LOGW("map extension: none made for area %08x (kind %d): the procedural copies", hash, kind);
             mg_free(&ext);
