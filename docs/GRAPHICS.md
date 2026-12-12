@@ -931,7 +931,7 @@ upscale 4, 8192×4096 with ssaa) took half of the time above before.
 With `mapext` (on by default, with widescreen) every outdoor area gets an extension of its ground past the edge, in
 this order (the first that exists wins; `edgefill`'s repeated ground is drawn when there is none):
 
-1. an authored `textures/maps/<id>.hmx` (below);
+1. an authored `textures/maps/<id>.hmx` ([map editing](MAP-EDITING.md));
 2. the extension the game makes itself (`runtime/mapgen.c`, a port of `tools/blender/gen_extension.py` and
    `gen_backdrop.py`): from the ground model that is in memory when the area is drawn, with the per-area options those
    scripts were run with (`opts_for`: the farm's copied pieces, the way up the mountain's steep slopes and extruded
@@ -948,38 +948,6 @@ this order (the first that exists wins; `edgefill`'s repeated ground is drawn wh
    that is not for this area, does not parse, or whose places match nothing is ignored (the log says so): the
    extension is then the generated one. It holds no polygon or texture of the game but the ones you added.
 
-`EF_EXPORT=<folder>` also writes `<id>.base.hmx`, the generated extension before any patch. `EF_NO_HMX=1` ignores the
-authored `.hmx` files (to see what the generator makes where there is one). The log lines `map extension: ...` tell
-which of the three an area got. The file is read when the area is first drawn, so restart the game after changing it.
-
-Fixing the generated extension in Blender (add-on 1.1; headless-tested in Blender 5.3.1, the panel itself is not):
-run the game once with `EF_EXPORT`, install `tools/blender/hmbtn_area.py`, *Import base* the `<id>.base.hmx`
-(it comes in as the locked `HM_Base_<id>` and a copy, `HM_Patched`; the PNGs next to it are its textures), edit
-`HM_Patched` (move vertices, change UVs, delete faces, add faces: new faces take a texture with *Texture from active*), then
-*Export patch* and put `<id>.hmxp` in `textures/maps/`. A change of a face's texture or colour is written as a face left out and a face
-added. Faces stacked on exactly the same middle cannot be told apart by a patch (the add-on says how many such changes it
-dropped). `python tools/blender/mapgen_check.py --selfcheck [<export folder> --hash <id> ...]` checks the patch layer (a made-up area and
-the generated ones: edit at random, make the patch, apply it with the game's code, compare), and
-`blender -b --factory-startup --python tools/blender/patch_blender_check.py -- <id>.base.hmx` does so through the add-on's operators.
-
-### Hand-made ground past the edge (`<id>.hmx`)
-
-An area can instead have its whole extension modelled in Blender (this replaces the generated one).
-Nothing from the game is shipped: you make the files from your own copy.
-
-1. Run the game with `EF_EXPORT=<existing folder>` set (any run: it writes each outdoor area once, about a second
-   after it is first drawn): `<id>.json`, `<id>.obj`, `<id>.mtl` and the texture pages as PNGs (`<id>_t<page>_c<clut>.png`).
-   `python tools/check_area_export.py <folder>/<id>.json` checks it. `<id>` is the area's hash, shown in the log.
-2. In Blender 4.x install `tools/blender/hmbtn_area.py` (Preferences > Add-ons > Install from Disk), open the sidebar
-   tab *HM BTN*, import the `.json`. The original ground is locked; model the extension in the object
-   `HM_Extension` (*Copy cells* to start from copies of original cells, then extrude and move vertices; new faces
-   must use one of the area's textures: *Texture from active*), then *Export extension*.
-3. Put `<id>.hmx` in `textures/maps/` next to the game. When the area is drawn the polygons in it replace the repeated ground
-   (the same drawing path as `edgefill`: sorted, culled and made into in-between pictures like the area itself).
-   The file is read when the area is first drawn, so restart the game after changing it.
-
-Without Blender, `python tools/blender/gen_extension.py <id>.json <id>.hmx` carries the ground on from its outer edge
-(a starting point; `--help` lists its options), and `tools/blender/gen_backdrop.py` goes on a far backdrop wall that the
-original ends too soon for a wide view (the summit's hills: `--tsb 134 --obj-max 85`): its ends are repeated by one
-period of its picture, and a few rows of its last texels go under it.
-
+The log lines `map extension: ...` tell which of the three an area got. Fixing the generated extension or modelling a
+whole one in Blender (`EF_EXPORT`, `tools/blender/`) is an experimental developer tool, documented apart in
+[MAP-EDITING.md](MAP-EDITING.md); it is not part of the build.

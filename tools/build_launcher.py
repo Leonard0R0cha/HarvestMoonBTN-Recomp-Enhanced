@@ -61,7 +61,7 @@ def main():
     work = os.path.join(ROOT, 'build', 'launcher')
     src = os.path.join(work, 'src')
     shutil.rmtree(work, ignore_errors=True)
-    skip = shutil.ignore_patterns('__pycache__', 'tests', 'HarvestMoonBTN-Launcher.exe', 'HarvestMoonBTN-Launcher-Linux')
+    skip = shutil.ignore_patterns('__pycache__', 'tests', 'blender', 'HarvestMoonBTN-Launcher.exe', 'HarvestMoonBTN-Launcher-Linux')   # blender: the experimental map-editing tools, docs/MAP-EDITING.md
     shutil.copytree(os.path.join(ROOT, 'tools'), os.path.join(src, 'tools'), ignore=skip)
     shutil.copytree(os.path.join(ROOT, 'runtime'), os.path.join(src, 'runtime'), ignore=skip)
     shutil.copytree(TPL, os.path.join(src, 'dist-template'), ignore=skip)

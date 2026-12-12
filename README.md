@@ -549,6 +549,7 @@ dist-template/        hmbtn.ini, README.txt, launcher.pyw, its pictures, the but
 .github/workflows/    release.yml: builds and publishes the launcher
 docs/TECHNICAL.md     internals
 docs/GRAPHICS.md      the graphics enhancements (upscaling, PGXP, widescreen, texture packs...) and findings
+docs/MAP-EDITING.md    experimental: edit the ground past an area's edge in Blender (not part of the build)
 LICENSE               MIT license for this port's source code
 ```
 
