@@ -133,15 +133,15 @@ static uint32_t put_text(uint32_t at, const char *s) {
 
 static const char *word(int i) {
     static const char *const en[] = { "Friendships", "Talked", "Gift", "Doctor", "of", "Points", "Training", "Trained",
-                                      "Animals", "Dog", "Horse", "Cow", "Sheep", "Chicken", "Brushed", "Petted", "Whistled", "Fed" };
+                                      "Animals", "Dog", "Horse", "Cow", "Sheep", "Chicken", "Brushed", "Petted", "Whistled", "Fed", "Milked", "Sheared" };
     static const char *const pt[] = { "Amizades da cidade", "Falou", "Presente", "Doutor", "de", "Pontos", "Treino", "Treinou",
-                                      "Animais", "Cachorro", "Cavalo", "Vaca", "Ovelha", "Galinha", "Escovou", "Carinho", "Assobio", "Ração" };
+                                      "Animais", "Cachorro", "Cavalo", "Vaca", "Ovelha", "Galinha", "Escovou", "Carinho", "Assobio", "Ração", "Ordenha", "Tosa" };
     static const char *const id[] = { "Pertemanan", "Bicara", "Hadiah", "Dokter", "dari", "Poin", "Latihan", "Dilatih",
-                                      "Hewan", "Anjing", "Kuda", "Sapi", "Domba", "Ayam", "Disikat", "Dielus", "Siulan", "Diberi makan" };
+                                      "Hewan", "Anjing", "Kuda", "Sapi", "Domba", "Ayam", "Disikat", "Dielus", "Siulan", "Diberi makan", "Diperah", "Dicukur" };
     static const char *const es[] = { "Amistades", "Habló", "Regalo", "Doctor", "de", "Puntos", "Entreno", "Entrenó",
-                                      "Animales", "Perro", "Caballo", "Vaca", "Oveja", "Gallina", "Cepillado", "Mimos", "Silbido", "Pienso" };
+                                      "Animales", "Perro", "Caballo", "Vaca", "Oveja", "Gallina", "Cepillado", "Mimos", "Silbido", "Pienso", "Leche", "Esquila" };
     static const char *const ja[] = { "友好度", "会話", "プレゼント", "ドクター", "／", "ポイント", "トレーニング", "クンレン",
-                                      "ドウブツ", "イヌ", "ウマ", "ウシ", "ヒツジ", "ニワトリ", "ブラシ", "ナデナデ", "クチブエ", "エサ" };
+                                      "ドウブツ", "イヌ", "ウマ", "ウシ", "ヒツジ", "ニワトリ", "ブラシ", "ナデナデ", "クチブエ", "エサ", "チチシボリ", "ケガリ" };
     return GAME_PT ? pt[i] : g_game_lang == 2 ? id[i] : g_game_lang == 4 ? es[i] : GAME_JA ? ja[i] : en[i];
 }
 
@@ -513,7 +513,11 @@ static int face_load(CPU *c, int face) {
  * flags (0x20 the dog played with the ball / the horse ridden today: its training goes up that
  * night), +172 the dog's and the horse's training (0-255; dog.c). +52 0x2 and 0x4 are the day's
  * cares, each +2 affection that night (none of 0x26: -1): for the cows and sheep 0x2 talked
- * to and 0x4 brushed; the chickens only count 0x1, fed (+10 that night, -20 without: 800E23C4); for the dog and the horse 0x2 is coming when whistled for (80109A70,
+ * to and 0x4 brushed; the chickens only count 0x1, fed (+10 that night, -20 without: 800E23C4),
+ * which the night sets (800E2288): each hen in the hen house (area kind 4) not fed yet, in the
+ * records' order, takes one of the filled feed boxes (10 bytes at 8007130E, emptied); so in the
+ * day a hen shows fed when there will be a box for her (hen_fed); 0x8 a cow milked or a sheep
+ * sheared today (800DF8B8, 800EDB24); for the dog and the horse 0x2 is coming when whistled for (80109A70,
  * 8010B994) and 0x4 the dog petted (picked up, 80109E64) or the horse brushed (8010BB18). Talking
  * to the horse sets nothing (marks.c keeps that day: horse_talked_today). */
 #define DOG_REC 0x800759E4u
@@ -554,9 +558,27 @@ static int affection_of(uint32_t rec) {
     return a < 0 ? 0 : a > 255 ? 255 : a;
 }
 
+#define FEED_BOXES 0x8007130Eu
+#define COOP_KIND 4
+
+/* a hen fed today, or one there is a filled feed box for tonight (as 800E2288 hands them out) */
+static int hen_fed(uint32_t rec) {
+    if (MEM_R32(rec + 52) & 0x1u) return 1;
+    if ((int16_t)MEM_R16(rec + 48) != COOP_KIND) return 0;
+    int boxes = 0, before = 0;
+    for (uint32_t i = 0; i < 10; i++) boxes += MEM_R8(FEED_BOXES + i) != 0;
+    for (uint32_t i = 0; i < HENS_N; i++) {
+        uint32_t r = HENS + i * HEN_SIZE;
+        if (r == rec) break;
+        if (MEM_R16(r) && (int16_t)MEM_R16(r + 48) == COOP_KIND && !(MEM_R32(r + 52) & 0x1u)) before++;
+    }
+    return before < boxes;
+}
+
 /* talked to today (the dog: petted; a chicken: fed) */
 static int animal_talked(uint32_t rec, int kind) {
     if (kind == A_HORSE) return horse_talked_today();
+    if (kind == A_HEN) return hen_fed(rec);
     return (MEM_R32(rec + 52) & (kind == A_DOG ? 0x4u : kind == A_HEN ? 0x1u : 0x2u)) != 0;
 }
 
@@ -634,6 +656,10 @@ static uint32_t animal_page(CPU *c) {
         }
         if (kind == A_HORSE || kind == A_COW || kind == A_SHEEP) {
             care_line(c, ot, buf, fsp, word(14), flags & 0x4, y);
+            y += 13;
+        }
+        if (kind == A_COW || kind == A_SHEEP) {     /* milked / sheared */
+            care_line(c, ot, buf, fsp, word(kind == A_COW ? 18 : 19), flags & 0x8, y);
             y += 13;
         }
         care_line(c, ot, buf, fsp, word(kind == A_DOG ? 15 : kind == A_HEN ? 17 : 1), animal_talked(rec, kind), y);
