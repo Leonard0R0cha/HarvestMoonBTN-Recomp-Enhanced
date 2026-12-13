@@ -309,6 +309,7 @@ void bell_through(CPU *c);
 #define BELL_WALKERS 20
 void animal_marks(CPU *c);                       /* marks.c: the cares left over the animals */
 void horse_talked(CPU *c);                       /* marks.c: the day the horse was talked to */
+int horse_talked_today(void);
 void mail_mark(CPU *c);                          /* marks.c: an envelope over the mailbox */
 void egg_mark_menu(CPU *c);                      /* marks.c: the egg's quality on its picture (eggmarks) */
 void egg_mark_window(CPU *c);

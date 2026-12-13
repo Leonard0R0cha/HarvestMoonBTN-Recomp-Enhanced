@@ -133,15 +133,15 @@ static uint32_t put_text(uint32_t at, const char *s) {
 
 static const char *word(int i) {
     static const char *const en[] = { "Friendships", "Talked", "Gift", "Doctor", "of", "Points", "Training", "Today",
-                                      "Animals", "Dog", "Horse", "Cow", "Sheep", "Chicken", "Brushed" };
+                                      "Animals", "Dog", "Horse", "Cow", "Sheep", "Chicken", "Brushed", "Petted", "Whistled" };
     static const char *const pt[] = { "Amizades da cidade", "Falou", "Presente", "Doutor", "de", "Pontos", "Treino", "Hoje",
-                                      "Animais", "Cachorro", "Cavalo", "Vaca", "Ovelha", "Galinha", "Escovou" };
+                                      "Animais", "Cachorro", "Cavalo", "Vaca", "Ovelha", "Galinha", "Escovou", "Carinho", "Assobio" };
     static const char *const id[] = { "Pertemanan", "Bicara", "Hadiah", "Dokter", "dari", "Poin", "Latihan", "Hari ini",
-                                      "Hewan", "Anjing", "Kuda", "Sapi", "Domba", "Ayam", "Disikat" };
+                                      "Hewan", "Anjing", "Kuda", "Sapi", "Domba", "Ayam", "Disikat", "Dielus", "Siulan" };
     static const char *const es[] = { "Amistades", "Habló", "Regalo", "Doctor", "de", "Puntos", "Entreno", "Hoy",
-                                      "Animales", "Perro", "Caballo", "Vaca", "Oveja", "Gallina", "Cepillado" };
+                                      "Animales", "Perro", "Caballo", "Vaca", "Oveja", "Gallina", "Cepillado", "Mimos", "Silbido" };
     static const char *const ja[] = { "友好度", "会話", "プレゼント", "ドクター", "／", "ポイント", "トレーニング", "今日",
-                                      "ドウブツ", "イヌ", "ウマ", "ウシ", "ヒツジ", "ニワトリ", "ブラシ" };
+                                      "ドウブツ", "イヌ", "ウマ", "ウシ", "ヒツジ", "ニワトリ", "ブラシ", "ナデナデ", "クチブエ" };
     return GAME_PT ? pt[i] : g_game_lang == 2 ? id[i] : g_game_lang == 4 ? es[i] : GAME_JA ? ja[i] : en[i];
 }
 
@@ -510,8 +510,12 @@ static int face_load(CPU *c, int face) {
  * cares. Their records (the game's): the dog at 800759E4 and the horse at 80075AD4 (240 bytes), the
  * cows and sheep 20 of 184 at 800749F4 (352-355 cows, 356-358 sheep), the chickens 10 of 180 at
  * 800742EC; each: +0 the kind (0 none), +4 the name (9 glyphs), +22 the affection (0-255), +52 the
- * flags (0x2 talked to, 0x4 brushed, 0x20 the dog played with the ball / the horse ridden today:
- * its training goes up that night), +172 the dog's and the horse's training (0-255; dog.c). */
+ * flags (0x20 the dog played with the ball / the horse ridden today: its training goes up that
+ * night), +172 the dog's and the horse's training (0-255; dog.c). +52 0x2 and 0x4 are the day's
+ * cares, each +2 affection that night (none of 0x26: -1): for the cows, sheep and chickens 0x2
+ * talked to and 0x4 brushed; for the dog and the horse 0x2 is coming when whistled for (80109A70,
+ * 8010B994) and 0x4 the dog petted (picked up, 80109E64) or the horse brushed (8010BB18). Talking
+ * to the horse sets nothing (marks.c keeps that day: horse_talked_today). */
 #define DOG_REC 0x800759E4u
 #define HORSE_REC 0x80075AD4u
 #define HERD 0x800749F4u
@@ -550,7 +554,13 @@ static int affection_of(uint32_t rec) {
     return a < 0 ? 0 : a > 255 ? 255 : a;
 }
 
-static void animal_row(CPU *c, uint32_t ot, uint32_t rec, int y) {
+/* talked to today (the dog: petted) */
+static int animal_talked(uint32_t rec, int kind) {
+    if (kind == A_HORSE) return horse_talked_today();
+    return (MEM_R32(rec + 52) & (kind == A_DOG ? 0x4u : 0x2u)) != 0;
+}
+
+static void animal_row(CPU *c, uint32_t ot, uint32_t rec, int kind, int y) {
     animal_name(c, ot, rec, y);
     int hearts = affection_of(rec) / 25;
     if (glyph_known) {
@@ -559,7 +569,7 @@ static void animal_row(CPU *c, uint32_t ot, uint32_t rec, int y) {
             p = i < hearts ? glyph(c, ot, p, HEART_FULL, HEARTS_X + i * HEART_STEP, y, PAL_RED, RGB(128, 128, 128))
                            : glyph(c, ot, p, HEART_EMPTY, HEARTS_X + i * HEART_STEP, y, PAL_INK, RGB(128, 128, 128));
     }
-    if (MEM_R32(rec + 52) & 0x2) menu_icon(c, ot, ICON_TALK, ICONS_X, y);
+    if (animal_talked(rec, kind)) menu_icon(c, ot, ICON_TALK, ICONS_X, y);
 }
 
 /* a word and a tick or "-" in the panel's column */
@@ -597,7 +607,7 @@ static uint32_t animal_page(CPU *c) {
     uint32_t base = MEM_R32(MEM_R32(GFX) + 216), ot = base + 84;
     for (int i = 0; i < ROWS && a_top[s] + i < count; i++) {
         c->r[29] = fsp;
-        animal_row(c, ot, recs[a_top[s] + i], LIST_Y + ROW_H * i);
+        animal_row(c, ot, recs[a_top[s] + i], kinds[a_top[s] + i], LIST_Y + ROW_H * i);
     }
     if (count) {
         int who = a_sel[s], kind = kinds[who];
@@ -607,7 +617,7 @@ static uint32_t animal_page(CPU *c) {
              RGB(232, 196, 136));
         c->r[29] = fsp;
         text(c, ot, buf, word(9 + kind), PANEL_X, PORTRAIT_Y + 4);
-        int y = PORTRAIT_Y + 62;
+        int y = PORTRAIT_Y + 58;
         if (kind == A_DOG || kind == A_HORSE) {     /* the training, and whether today counts for it */
             c->r[29] = fsp;
             text(c, ot, buf, word(6), PANEL_X, PORTRAIT_Y + 24);
@@ -616,13 +626,17 @@ static uint32_t animal_page(CPU *c) {
             c->r[29] = fsp;
             text(c, ot, buf, line, PANEL_X + 8, PORTRAIT_Y + 38);
             care_line(c, ot, buf, fsp, word(7), flags & 0x20, y);
-            y += 14;
+            y += 13;
+        }
+        if (kind == A_DOG || kind == A_HORSE) {     /* came when whistled for */
+            care_line(c, ot, buf, fsp, word(16), flags & 0x2, y);
+            y += 13;
         }
         if (kind == A_HORSE || kind == A_COW || kind == A_SHEEP) {
             care_line(c, ot, buf, fsp, word(14), flags & 0x4, y);
-            y += 14;
+            y += 13;
         }
-        care_line(c, ot, buf, fsp, word(1), flags & 0x2, y);
+        care_line(c, ot, buf, fsp, word(kind == A_DOG ? 15 : 1), animal_talked(rec, kind), y);
         snprintf(line, sizeof line, GAME_JA ? "%d%s" : "%d %s", affection_of(rec), word(5));
         int len = 0;
         for (const char *q = line; *q; q++) len += (*q & 0xC0) != 0x80;
