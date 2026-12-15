@@ -242,8 +242,6 @@ static void parse_script(const char *s) {
             g_cfg.shipopen = 0;                 /* nor shipopen= */
             g_cfg.pileamount = 0;               /* nor pileamount= */
             g_cfg.hardmode = 0;                 /* nor hardmode= */
-            g_cfg.hardclock = 100;              /* hardclock= only when not 100 */
-            g_cfg.hardfriends = 0;              /* nor hardfriends= */
             g_cfg.bigfridge = 0;                /* nor bigfridge= */
             g_jukebox = 0;                      /* nor jukebox= */
             g_cfg.animalmarks = 0;              /* nor animalmarks= */
@@ -290,8 +288,6 @@ static void parse_script(const char *s) {
         if (!strncmp(tok, "shipopen=", 9)) { g_cfg.shipopen = atoi(tok + 9); continue; }
         if (!strncmp(tok, "pileamount=", 11)) { g_cfg.pileamount = atoi(tok + 11); continue; }
         if (!strncmp(tok, "hardmode=", 9)) { g_cfg.hardmode = atoi(tok + 9); continue; }
-        if (!strncmp(tok, "hardclock=", 10)) { g_cfg.hardclock = atoi(tok + 10); continue; }
-        if (!strncmp(tok, "hardfriends=", 12)) { g_cfg.hardfriends = atoi(tok + 12); continue; }
         if (!strncmp(tok, "bigfridge=", 10)) { g_cfg.bigfridge = atoi(tok + 10); continue; }
         if (!strncmp(tok, "jukebox=", 8)) { jukebox_set(atoi(tok + 8)); continue; }
         if (!strncmp(tok, "jukebox@", 8)) {
@@ -706,8 +702,6 @@ int platform_init(void) {
             if (g_cfg.shipopen) fprintf(rec_file, "shipopen=%d\n", g_cfg.shipopen);
             if (g_cfg.pileamount) fprintf(rec_file, "pileamount=%d\n", g_cfg.pileamount);
             if (g_cfg.hardmode) fprintf(rec_file, "hardmode=%d\n", g_cfg.hardmode);
-            if (g_cfg.hardclock != 100) fprintf(rec_file, "hardclock=%d\n", g_cfg.hardclock);
-            if (g_cfg.hardfriends) fprintf(rec_file, "hardfriends=%d\n", g_cfg.hardfriends);
             if (g_cfg.bigfridge) fprintf(rec_file, "bigfridge=%d\n", g_cfg.bigfridge);
             if (g_jukebox) fprintf(rec_file, "jukebox=%d\n", g_jukebox);   /* the music changes the game's RAM */
             if (g_cfg.animalmarks) fprintf(rec_file, "animalmarks=%d\n", g_cfg.animalmarks);

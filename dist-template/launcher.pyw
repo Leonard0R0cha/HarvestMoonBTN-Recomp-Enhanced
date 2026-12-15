@@ -127,8 +127,6 @@ OPTIONS = [
     ('mods', 'behaviour', 'bagstack', 'bool'),
     ('mods', 'behaviour', 'pileamount', 'bool'),
     ('hard', 'behaviour', 'hardmode', 'bool'),
-    ('hard', 'behaviour', 'hardclock', 'choice:100|125|150|200'),
-    ('hard', 'behaviour', 'hardfriends', 'bool'),
     ('mods', 'behaviour', 'outfitshop', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
     ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
@@ -188,7 +186,7 @@ OPTION_GROUPS = {
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
              ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'spritehire', 'spritespeed']),
              ('g_daily', False, ['earlycabinet', 'bulkfood', 'bagstack', 'pileamount', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop', 'bigfridge'])],
-    'hard': [('g_hard', False, ['hardmode', 'hardclock', 'hardfriends'])],
+    'hard': [('g_hard', False, ['hardmode'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
                  for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
@@ -416,14 +414,10 @@ TEXT = {
                      'time; from the cabinet or the fridge a pile comes whole. Before turning this off, put the '
                      'piles away in the cabinet or the fridge: without it, what leaves a pile of the rucksack '
                      'through your hands counts as one.'),
-        'hardclock': ('Faster clock (experimental)', 'The day goes by faster: percent of the game\'s pace, 100 = '
-                      'the original. People and animals walk as ever; only the time is quicker.'),
-        'hardfriends': ('Slower friendships (experimental)', 'Friendship with the townspeople and the girls\' love '
-                        'grow half as fast: talking, gifts and events give half (what is lost is lost as ever).'),
         'hardmode': ('Hard mode (experimental)', 'The tools spend twice the stamina and bring twice the tiredness, the hot '
                      'springs rest you three times slower and food gives a quarter more stamina. Shops '
                      '(the clinic\'s medicine too) cost half as much again and the shipping bin pays 30% less. '
-                     'A night\'s sleep is as ever.'),
+                     'Friendship and love grow half as fast and the clock goes a quarter faster. A night\'s sleep is as ever.'),
         'pileamount': ('Choose how many of a pile', "Choose how many items of a pile to move instead of the whole pile: in the cabinet, the fridge, the shipping bin and the rucksack's window (Triangle).\nHow: pick up the pile with X, move the cursor to where it goes and press X again. A number appears:\n  Up / Down: 1 more / 1 less\n  Right / Left: 10 more / 10 less\n  X: moves that many\n  Circle: gives up (the pile stays picked up)\nThe place it goes to shows how many it will hold; the pile shows how many stay. It starts at the most: X twice still moves the whole pile. The tool chest has no piles. Needs \"Items pile up in the rucksack\"."),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
@@ -562,15 +556,10 @@ TEXT = {
                      'e na geladeira. O R2 põe o que está na mão na pilha e tira um de cada vez; do armário ou da '
                      'geladeira a pilha vem inteira. Antes de desligar, guarde as pilhas no armário ou na '
                      'geladeira: sem a opção, o que sai de uma pilha da mochila pela mão conta como um só.'),
-        'hardclock': ('Relógio mais rápido (experimental)', 'O dia passa mais rápido: porcentagem do ritmo do jogo, '
-                      '100 = o original. Pessoas e animais andam como sempre; só o tempo corre mais.'),
-        'hardfriends': ('Amizades mais lentas (experimental)', 'A amizade com os moradores e o amor das garotas '
-                        'sobem pela metade: conversa, presente e eventos dão a metade (o que se perde, se '
-                        'perde igual).'),
         'hardmode': ('Modo difícil (experimental)', 'As ferramentas gastam o dobro da stamina e cansam o dobro, as fontes '
                      'termais recuperam três vezes mais devagar e a comida dá um quarto a mais de stamina. '
                      'As lojas (e os remédios da clínica) custam 50% a mais e a caixa de envio paga 30% '
-                     'a menos. A noite de sono continua igual.'),
+                     'a menos. A amizade e o amor sobem pela metade e o relógio anda um quarto mais rápido. A noite de sono continua igual.'),
         'pileamount': ('Escolher quantos da pilha', "Escolha quantos itens de uma pilha mover, em vez de levar a pilha inteira: no armário, na geladeira, na caixa de envio e na janela da mochila (Triângulo).\nComo: pegue a pilha com X, leve o cursor até onde ela vai e aperte X de novo. Aparece um número:\n  Cima / Baixo: 1 a mais / 1 a menos\n  Direita / Esquerda: 10 a mais / 10 a menos\n  X: move essa quantidade\n  Círculo: desiste (a pilha continua pega)\nO lugar de destino mostra com quantos vai ficar; a pilha mostra quantos sobram. Começa no máximo: X duas vezes ainda leva tudo. O baú de ferramentas não tem pilhas. Precisa de \"Itens empilham na mochila\"."),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
@@ -714,16 +703,10 @@ TEXT = {
                      'vez; del armario o la nevera la pila viene entera. Antes de desactivarlo, guarda las pilas '
                      'en el armario o la nevera: sin la opción, lo que sale de una pila de la mochila por tus '
                      'manos cuenta como uno.'),
-        'hardclock': ('Reloj más rápido (experimental)', 'El día pasa más rápido: porcentaje del ritmo del juego, '
-                      '100 = el original. La gente y los animales caminan como siempre; solo el tiempo corre '
-                      'más.'),
-        'hardfriends': ('Amistades más lentas (experimental)', 'La amistad con los vecinos y el amor de las chicas '
-                        'suben a la mitad: hablar, regalos y eventos dan la mitad (lo que se pierde se pierde '
-                        'igual).'),
         'hardmode': ('Modo difícil (experimental)', 'Las herramientas gastan el doble de energía y cansan el doble, las aguas '
                      'termales recuperan tres veces más despacio y la comida da un cuarto más de energía. '
                      'Las tiendas (y las medicinas de la clínica) cuestan un 50% más y la caja de envío paga '
-                     'un 30% menos. La noche de sueño sigue igual.'),
+                     'un 30% menos. La amistad y el amor suben a la mitad y el reloj va un cuarto más rápido. La noche de sueño sigue igual.'),
         'pileamount': ('Elegir cuántos de la pila', "Elige cuántos objetos de una pila mover, en vez de la pila entera: en el armario, la nevera, la caja de envío y la ventana de la mochila (Triángulo).\nCómo: coge la pila con X, lleva el cursor a donde va y pulsa X otra vez. Aparece un número:\n  Arriba / Abajo: 1 más / 1 menos\n  Derecha / Izquierda: 10 más / 10 menos\n  X: mueve esa cantidad\n  Círculo: cancela (la pila sigue cogida)\nEl sitio de destino muestra cuántos tendrá; la pila muestra cuántos quedan. Empieza en el máximo: X dos veces sigue llevando todo. El baúl de herramientas no tiene pilas. Necesita \"Objetos apilados en la mochila\"."),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
