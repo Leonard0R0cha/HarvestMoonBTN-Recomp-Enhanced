@@ -414,7 +414,7 @@ TEXT = {
                      'time; from the cabinet or the fridge a pile comes whole. Before turning this off, put the '
                      'piles away in the cabinet or the fridge: without it, what leaves a pile of the rucksack '
                      'through your hands counts as one.'),
-        'hardmode': ('Hard mode', 'The tools spend twice the stamina and bring twice the tiredness, the hot '
+        'hardmode': ('Hard mode (experimental)', 'The tools spend twice the stamina and bring twice the tiredness, the hot '
                      'springs rest you three times slower and food gives a quarter more stamina. Shops '
                      '(the clinic\'s medicine too) cost half as much again and the shipping bin pays 30% less. '
                      'A night\'s sleep is as ever.'),
@@ -556,7 +556,7 @@ TEXT = {
                      'e na geladeira. O R2 põe o que está na mão na pilha e tira um de cada vez; do armário ou da '
                      'geladeira a pilha vem inteira. Antes de desligar, guarde as pilhas no armário ou na '
                      'geladeira: sem a opção, o que sai de uma pilha da mochila pela mão conta como um só.'),
-        'hardmode': ('Modo difícil', 'As ferramentas gastam o dobro da stamina e cansam o dobro, as fontes '
+        'hardmode': ('Modo difícil (experimental)', 'As ferramentas gastam o dobro da stamina e cansam o dobro, as fontes '
                      'termais recuperam três vezes mais devagar e a comida dá um quarto a mais de stamina. '
                      'As lojas (e os remédios da clínica) custam 50% a mais e a caixa de envio paga 30% '
                      'a menos. A noite de sono continua igual.'),
@@ -703,7 +703,7 @@ TEXT = {
                      'vez; del armario o la nevera la pila viene entera. Antes de desactivarlo, guarda las pilas '
                      'en el armario o la nevera: sin la opción, lo que sale de una pila de la mochila por tus '
                      'manos cuenta como uno.'),
-        'hardmode': ('Modo difícil', 'Las herramientas gastan el doble de energía y cansan el doble, las aguas '
+        'hardmode': ('Modo difícil (experimental)', 'Las herramientas gastan el doble de energía y cansan el doble, las aguas '
                      'termales recuperan tres veces más despacio y la comida da un cuarto más de energía. '
                      'Las tiendas (y las medicinas de la clínica) cuestan un 50% más y la caja de envío paga '
                      'un 30% menos. La noche de sueño sigue igual.'),
