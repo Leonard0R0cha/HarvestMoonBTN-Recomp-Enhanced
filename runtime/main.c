@@ -318,6 +318,8 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "shipopen")) g_cfg.shipopen = atoi(val);
     else if (!strcmp(key, "pileamount")) g_cfg.pileamount = atoi(val);
     else if (!strcmp(key, "hardmode")) g_cfg.hardmode = atoi(val);
+    else if (!strcmp(key, "hardclock")) g_cfg.hardclock = atoi(val);
+    else if (!strcmp(key, "hardfriends")) g_cfg.hardfriends = atoi(val);
     else if (!strcmp(key, "bigfridge")) g_cfg.bigfridge = atoi(val);
     else if (!strcmp(key, "jukebox")) jukebox_set(atoi(val));     /* the F7 overlay saves it */
     else if (!strcmp(key, "animalmarks")) g_cfg.animalmarks = atoi(val);
@@ -598,6 +600,7 @@ int main(int argc, char **argv) {
     g_cfg.emptybag = 1;
     g_cfg.spritechair = 1;
     g_cfg.spritespeed = 3;
+    g_cfg.hardclock = 100;
     g_cfg.shipreach = 1;
     g_cfg.shipfree = 1;
     g_cfg.edgefill = 1;

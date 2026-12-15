@@ -385,6 +385,9 @@ int pile_amount_input(CPU *c);                         /* how many of a pile (pi
 int hard_stamina(CPU *c);               /* hard.c: hardmode, 800D622C's entry (1 = skip it) */
 int hard_buy(CPU *c);                   /* hard.c: hardmode, a shop's price (1 = in R2) */
 uint32_t hard_sell(uint32_t v);         /* hard.c: hardmode, what the shipping bin pays */
+void hard_friend_set(CPU *c);           /* hard.c: hardfriends, the scripts' new value (800EFBF0) */
+void hard_friend_all(CPU *c, int love); /* hard.c: hardfriends, everyone's (8011FEA0 / 8011FF0C) */
+uint32_t hard_clock_pace(uint32_t pace); /* hard.c: hardclock, the clock's pace (800C0B64) */
 void pile_amount_draw(CPU *c);
 int pile_amount_number(CPU *c);
 void pile_window_input(CPU *c);

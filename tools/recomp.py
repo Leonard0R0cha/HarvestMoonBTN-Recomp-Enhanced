@@ -792,6 +792,14 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800EE5EC] = 'platform_picture_drawn();'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D622C] = 'if (hard_stamina(c)) { R[2] = 1; return; }'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800D6014] = 'if (hard_buy(c)) return;'
 MODULE_SITE_HOOKS['GF_FARM'].update({0x800F3C2C: 'R[2] = hard_sell(R[2]);', 0x800F3E80: 'R[2] = hard_sell(R[2]);'})
+# Slower friendships (hardfriends, runtime/hard.c): the event scripts' variables (the new value at
+# sp+20 after 800EFBF0's sw, s0 where it goes) and the routines that change everyone's at once
+MODULE_SITE_HOOKS['GF_FARM'][0x800EFBF0] = 'hard_friend_set(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8011FEA0] = 'hard_friend_all(c, 0);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8011FF0C] = 'hard_friend_all(c, 1);'
+# Faster clock (hardclock, runtime/hard.c): the clock's pace (a2) made smaller where 800C0B64's srl
+# makes v0 from it, so v0 is made again
+MODULE_SITE_HOOKS['GF_FARM'][0x800C0B64] = 'R[6] = hard_clock_pace(R[6]); R[2] = R[6] >> 31;'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})

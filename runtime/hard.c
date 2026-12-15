@@ -14,7 +14,20 @@
  * Here: stamina spent (a0 < 0, any caller) and the tiredness that comes with it count SPEND times;
  * the stamina an item gives (food, medicine) a quarter more; any other rest but the night's sleep
  * (the hot springs) one time in REST_EVERY. The shops ask half as much again (up to 32767: the
- * game reads the price as a signed halfword), the bin pays SELL_TENTHS tenths. */
+ * game reads the price as a signed halfword), the bin pays SELL_TENTHS tenths.
+ *
+ * Slower friendships (hardfriends): the townspeople are records of 0x1D4 bytes from 80076220, +2 the
+ * friendship (0-255), +4 a girl's love (0-65535). A talk, a gift or an event changes them through
+ * the event scripts' variables (800EFB..: the new value is worked out at 800EFBD8 / 800EFBE8, kept
+ * at sp+20 by 800EFBF0 and then written to s0, the variable's place, whose old value is still
+ * there); a few events change everyone's at once (8011FEA0 friendship, 8011FF0C love: a0 the
+ * person, a1 how much). Here a gain counts half; the odd one left is kept for the next gain of
+ * the same person, so a +1 a day still comes every other day. Losses are as ever.
+ *
+ * Faster clock (hardclock, percent of the game's pace): 800C0A4C counts the sub-minute (8006C90C)
+ * once a call and turns the minute when it reaches half the pace at 80122F78 (a2, 30; an eighth of
+ * it plus 1 with 0x01000000 in 8006C848, left as is). Back at 800C0B64 (srl v0, a2, 31) the pace is
+ * made smaller, so v0 is made again. Only the time goes faster: people and animals walk as ever. */
 #include "psx.h"
 #include "psx_recomp.h"
 #include <stdint.h>
@@ -66,4 +79,46 @@ uint32_t hard_sell(uint32_t v) {
     if (!g_cfg.hardmode || (int32_t)v <= 0) return v;
     uint32_t s = v * SELL_TENTHS / 10;
     return s ? s : 1;
+}
+
+#define PEOPLE 0x80076220u
+#define PERSON 0x1D4u
+#define PERSONS 37
+
+static int halves[2][PERSONS][2];     /* the farm's run and the second window's */
+
+static int32_t half_gain(int who, int love, int32_t gain) {
+    if (gain <= 0 || who < 0 || who >= PERSONS) return gain;
+    int *h = &halves[g_view2_run ? 1 : 0][who][love], t = gain + *h;
+    *h = t & 1;
+    return t / 2;
+}
+
+/* 800EFBF0 (after its sw): the scripts' new value at sp+20, about to go to s0 */
+void hard_friend_set(CPU *c) {
+    if (!g_cfg.hardfriends) return;
+    uint32_t at = c->r[16], o = (at & 0x1FFFFFu) - (PEOPLE & 0x1FFFFFu);
+    if (o >= PERSONS * PERSON) return;
+    uint32_t f = o % PERSON;
+    if (f != 2 && f != 4) return;
+    int who = (int)(o / PERSON), love = f == 4;
+    int32_t old = (int32_t)MEM_R16(at), now = (int32_t)(MEM_R32(c->r[29] + 20) & 0xFFFFu);
+    int32_t gain = half_gain(who, love, now - old);
+    if (now > old) MEM_W32(c->r[29] + 20, (MEM_R32(c->r[29] + 20) & 0xFFFF0000u) | (uint32_t)(old + gain));
+}
+
+/* 8011FEA0 / 8011FF0C's entry: everyone's friendship / love, a1 how much */
+void hard_friend_all(CPU *c, int love) {
+    if (!g_cfg.hardfriends) return;
+    int16_t gain = (int16_t)c->r[5];
+    if (gain > 0) c->r[5] = (uint32_t)(int32_t)half_gain((int16_t)c->r[4], love, gain);
+}
+
+/* 800C0B64: the clock's pace (a2), smaller for a faster clock */
+uint32_t hard_clock_pace(uint32_t pace) {
+    int pct = g_cfg.hardclock;
+    if (pct <= 100 || pct > 400 || (MEM_R32(0x8006C848u) & 0x01000000u)) return pace;
+    int32_t p = (int32_t)pace;
+    if (p <= 0) return pace;
+    return (uint32_t)((p * 100 + pct / 2) / pct);
 }

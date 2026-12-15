@@ -127,6 +127,8 @@ OPTIONS = [
     ('mods', 'behaviour', 'bagstack', 'bool'),
     ('mods', 'behaviour', 'pileamount', 'bool'),
     ('hard', 'behaviour', 'hardmode', 'bool'),
+    ('hard', 'behaviour', 'hardclock', 'choice:100|125|150|200'),
+    ('hard', 'behaviour', 'hardfriends', 'bool'),
     ('mods', 'behaviour', 'outfitshop', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
     ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
@@ -186,7 +188,7 @@ OPTION_GROUPS = {
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
              ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'spritehire', 'spritespeed']),
              ('g_daily', False, ['earlycabinet', 'bulkfood', 'bagstack', 'pileamount', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop', 'bigfridge'])],
-    'hard': [('g_hard', False, ['hardmode'])],
+    'hard': [('g_hard', False, ['hardmode', 'hardclock', 'hardfriends'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
                  for g, keys in _PAD_GROUPS],
     'controller': [('g_' + g, False, ['pad_' + b for b in keys]) for g, keys in _PAD_GROUPS]
@@ -414,6 +416,10 @@ TEXT = {
                      'time; from the cabinet or the fridge a pile comes whole. Before turning this off, put the '
                      'piles away in the cabinet or the fridge: without it, what leaves a pile of the rucksack '
                      'through your hands counts as one.'),
+        'hardclock': ('Faster clock (experimental)', 'The day goes by faster: percent of the game\'s pace, 100 = '
+                      'the original. People and animals walk as ever; only the time is quicker.'),
+        'hardfriends': ('Slower friendships (experimental)', 'Friendship with the townspeople and the girls\' love '
+                        'grow half as fast: talking, gifts and events give half (what is lost is lost as ever).'),
         'hardmode': ('Hard mode (experimental)', 'The tools spend twice the stamina and bring twice the tiredness, the hot '
                      'springs rest you three times slower and food gives a quarter more stamina. Shops '
                      '(the clinic\'s medicine too) cost half as much again and the shipping bin pays 30% less. '
@@ -556,6 +562,11 @@ TEXT = {
                      'e na geladeira. O R2 põe o que está na mão na pilha e tira um de cada vez; do armário ou da '
                      'geladeira a pilha vem inteira. Antes de desligar, guarde as pilhas no armário ou na '
                      'geladeira: sem a opção, o que sai de uma pilha da mochila pela mão conta como um só.'),
+        'hardclock': ('Relógio mais rápido (experimental)', 'O dia passa mais rápido: porcentagem do ritmo do jogo, '
+                      '100 = o original. Pessoas e animais andam como sempre; só o tempo corre mais.'),
+        'hardfriends': ('Amizades mais lentas (experimental)', 'A amizade com os moradores e o amor das garotas '
+                        'sobem pela metade: conversa, presente e eventos dão a metade (o que se perde, se '
+                        'perde igual).'),
         'hardmode': ('Modo difícil (experimental)', 'As ferramentas gastam o dobro da stamina e cansam o dobro, as fontes '
                      'termais recuperam três vezes mais devagar e a comida dá um quarto a mais de stamina. '
                      'As lojas (e os remédios da clínica) custam 50% a mais e a caixa de envio paga 30% '
@@ -703,6 +714,12 @@ TEXT = {
                      'vez; del armario o la nevera la pila viene entera. Antes de desactivarlo, guarda las pilas '
                      'en el armario o la nevera: sin la opción, lo que sale de una pila de la mochila por tus '
                      'manos cuenta como uno.'),
+        'hardclock': ('Reloj más rápido (experimental)', 'El día pasa más rápido: porcentaje del ritmo del juego, '
+                      '100 = el original. La gente y los animales caminan como siempre; solo el tiempo corre '
+                      'más.'),
+        'hardfriends': ('Amistades más lentas (experimental)', 'La amistad con los vecinos y el amor de las chicas '
+                        'suben a la mitad: hablar, regalos y eventos dan la mitad (lo que se pierde se pierde '
+                        'igual).'),
         'hardmode': ('Modo difícil (experimental)', 'Las herramientas gastan el doble de energía y cansan el doble, las aguas '
                      'termales recuperan tres veces más despacio y la comida da un cuarto más de energía. '
                      'Las tiendas (y las medicinas de la clínica) cuestan un 50% más y la caja de envío paga '
