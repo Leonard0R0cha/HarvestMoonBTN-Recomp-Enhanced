@@ -786,6 +786,12 @@ MODULE_SITE_HOOKS['GF_FARM'][0x8010BC18] = 'horse_talked(c);'
 # (80015BF0, back at 800EE5EC). The picture is 4:3, so the frames it is in are shown at 4:3
 # (runtime/platform_sdl.c).
 MODULE_SITE_HOOKS['GF_FARM'][0x800EE5EC] = 'platform_picture_drawn();'
+# Hard mode (hardmode, runtime/hard.c; site hooks run after their instruction): the stamina and
+# tiredness changes (800D622C, skipped when hard_stamina says so), the shops' price (800D6014, a leaf)
+# and what the shipping bin pays (800D603C's value in R2 after its calls at 800F3C24 and 800F3E78).
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D622C] = 'if (hard_stamina(c)) { R[2] = 1; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D6014] = 'if (hard_buy(c)) return;'
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800F3C2C: 'R[2] = hard_sell(R[2]);', 0x800F3E80: 'R[2] = hard_sell(R[2]);'})
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})
