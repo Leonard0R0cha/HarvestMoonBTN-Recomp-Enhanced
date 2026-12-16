@@ -13,7 +13,8 @@
  *
  * Here: stamina spent (a0 < 0, any caller) and the tiredness that comes with it count SPEND times;
  * the stamina an item gives (food, medicine) a quarter more; any other rest but the night's sleep
- * (the hot springs) one time in REST_EVERY. The shops ask half as much again (up to 32767: the
+ * (the hot springs) one time in REST_EVERY. The Chef's sprites (sprites.c) cost 1000G a week and
+ * 1500G for 30 days instead of 200G and 450G. The shops ask half as much again (up to 32767: the
  * game reads the price as a signed halfword), the bin pays SELL_TENTHS tenths.
  *
  * Friendships (hardmode too): the townspeople are records of 0x1D4 bytes from 80076220, +2 the

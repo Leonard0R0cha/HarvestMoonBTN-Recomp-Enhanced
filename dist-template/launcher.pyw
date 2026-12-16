@@ -417,7 +417,7 @@ TEXT = {
         'hardmode': ('Hard mode (experimental)', 'The tools spend twice the stamina and bring twice the tiredness, the hot '
                      'springs rest you three times slower and food gives a quarter more stamina. Shops '
                      '(the clinic\'s medicine too) cost half as much again and the shipping bin pays 30% less. '
-                     'Friendship and love grow half as fast and the clock goes a quarter faster. A night\'s sleep is as ever.'),
+                     'The Chef\'s sprites cost 1000G a week and 1500G for 30 days. Friendship and love grow half as fast and the clock goes a quarter faster. A night\'s sleep is as ever.'),
         'pileamount': ('Choose how many of a pile', "Choose how many items of a pile to move instead of the whole pile: in the cabinet, the fridge, the shipping bin and the rucksack's window (Triangle).\nHow: pick up the pile with X, move the cursor to where it goes and press X again. A number appears:\n  Up / Down: 1 more / 1 less\n  Right / Left: 10 more / 10 less\n  X: moves that many\n  Circle: gives up (the pile stays picked up)\nThe place it goes to shows how many it will hold; the pile shows how many stay. It starts at the most: X twice still moves the whole pile. The tool chest has no piles. Needs \"Items pile up in the rucksack\"."),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
@@ -559,7 +559,7 @@ TEXT = {
         'hardmode': ('Modo difícil (experimental)', 'As ferramentas gastam o dobro da stamina e cansam o dobro, as fontes '
                      'termais recuperam três vezes mais devagar e a comida dá um quarto a mais de stamina. '
                      'As lojas (e os remédios da clínica) custam 50% a mais e a caixa de envio paga 30% '
-                     'a menos. A amizade e o amor sobem pela metade e o relógio anda um quarto mais rápido. A noite de sono continua igual.'),
+                     'a menos. Os duendes do Chef custam 1000G por semana e 1500G por 30 dias. A amizade e o amor sobem pela metade e o relógio anda um quarto mais rápido. A noite de sono continua igual.'),
         'pileamount': ('Escolher quantos da pilha', "Escolha quantos itens de uma pilha mover, em vez de levar a pilha inteira: no armário, na geladeira, na caixa de envio e na janela da mochila (Triângulo).\nComo: pegue a pilha com X, leve o cursor até onde ela vai e aperte X de novo. Aparece um número:\n  Cima / Baixo: 1 a mais / 1 a menos\n  Direita / Esquerda: 10 a mais / 10 a menos\n  X: move essa quantidade\n  Círculo: desiste (a pilha continua pega)\nO lugar de destino mostra com quantos vai ficar; a pilha mostra quantos sobram. Começa no máximo: X duas vezes ainda leva tudo. O baú de ferramentas não tem pilhas. Precisa de \"Itens empilham na mochila\"."),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
@@ -706,7 +706,7 @@ TEXT = {
         'hardmode': ('Modo difícil (experimental)', 'Las herramientas gastan el doble de energía y cansan el doble, las aguas '
                      'termales recuperan tres veces más despacio y la comida da un cuarto más de energía. '
                      'Las tiendas (y las medicinas de la clínica) cuestan un 50% más y la caja de envío paga '
-                     'un 30% menos. La amistad y el amor suben a la mitad y el reloj va un cuarto más rápido. La noche de sueño sigue igual.'),
+                     'un 30% menos. Los duendes del Chef cuestan 1000G por semana y 1500G por 30 días. La amistad y el amor suben a la mitad y el reloj va un cuarto más rápido. La noche de sueño sigue igual.'),
         'pileamount': ('Elegir cuántos de la pila', "Elige cuántos objetos de una pila mover, en vez de la pila entera: en el armario, la nevera, la caja de envío y la ventana de la mochila (Triángulo).\nCómo: coge la pila con X, lleva el cursor a donde va y pulsa X otra vez. Aparece un número:\n  Arriba / Abajo: 1 más / 1 menos\n  Derecha / Izquierda: 10 más / 10 menos\n  X: mueve esa cantidad\n  Círculo: cancela (la pila sigue cogida)\nEl sitio de destino muestra cuántos tendrá; la pila muestra cuántos quedan. Empieza en el máximo: X dos veces sigue llevando todo. El baúl de herramientas no tiene pilas. Necesita \"Objetos apilados en la mochila\"."),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
