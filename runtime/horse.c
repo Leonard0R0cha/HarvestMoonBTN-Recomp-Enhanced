@@ -18,12 +18,21 @@
  * in. Riding, the way out of such an area to another map of them (+10 99, +2 the map 24-79, not
  * a door: +0 without 4000) is taken, but not on a festival's day (the table at 80122F0C) nor while the game's flag 44 is up
  * (a day of its own). The horse's area follows the player's while he is ridden, so in a new area
- * he is put in as on the farm; got off outside the allowed areas he goes home. The grown horse no
- * longer walks about on his own (he stays where he was left) and takes steps only when he comes to
- * the whistle (L2), for 300 frames at most; the next morning, a horse left outside the farm and
- * the stable is in the stable again. Off, the morning still brings home a horse left outside. */
+ * he is put in as on the farm; got off outside the allowed areas he goes home. Outside the farm and
+ * the stable the grown horse does not walk about on his own (he stays where he was left) and takes
+ * steps only when he comes to the whistle (L2), for 300 frames at most; on the farm he walks about
+ * as in the game. The next morning, a horse left outside the farm and the stable is in the stable
+ * again. Off, the morning still brings home a horse left outside.
+ *
+ * His pictures go to VRAM 576-703 x 0-254 (the farm keeps it for him; the rects are in the table
+ * his file puts at 8007AFF8: +16 / +20 the start and end of 8-byte x, y, w, h). The town's and the
+ * mountain's own pictures are there, so outside the farm and the stable what was there is kept
+ * (800BD264, before he is loaded) and put back after (800BD338), and he goes to the lower half,
+ * free there: 576-639 to 768 (no one uses it) and 640-703 to 640 (the farm's own, loaded again on
+ * the farm), y + 256; the table's rects follow. */
 #include "psx.h"
 #include "psx_recomp.h"
+#include "gpu.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -57,6 +66,13 @@
 #define RUN_MAX 300                 /* frames of coming to the whistle */
 #define STABLE_X 460
 #define STABLE_Z 600
+#define PICS_TABLE 0x8007AFF8u      /* his file's table: +16 / +20 the start / end of the rects */
+#define PICS_X 576
+#define PICS_W 128
+#define PICS_H 256
+#define PICS_SPLIT 640              /* 576-639 goes to 768, 640-703 to 640 */
+#define PICS_TO_A 768
+#define PICS_TO_Y 256
 
 static const uint8_t OUTDOOR[] = { 8, 12, 13, 14, 15, 20, 26, 29, 34, 39, 42, 44, 48, 52 };
 
@@ -125,10 +141,49 @@ uint32_t horse_area_kind(uint32_t kind) {
     return kind;
 }
 
-/* 800BD238's area kind (v1 just loaded, 800BD264): his pictures are loaded where he may be */
+static uint16_t kept[PICS_H][PICS_W];   /* the area's own pictures where his go */
+static int keeping;
+
+static void send_rect(int x, int y, int w, int h, const uint16_t *px, int stride) {
+    gpu_write_gp0(0xA0000000u);
+    gpu_write_gp0((uint32_t)y << 16 | (uint32_t)x);
+    gpu_write_gp0((uint32_t)h << 16 | (uint32_t)w);
+    for (int r = 0; r < h; r++)
+        for (int k = 0; k < w; k += 2)
+            gpu_write_gp0(px[r * stride + k] | (uint32_t)px[r * stride + k + 1] << 16);
+}
+
+/* 800BD238's area kind (v1 just loaded, 800BD264): his pictures are loaded where he may be, and
+ * outside the farm the area's own pictures where his go are kept */
 uint32_t horse_pictures_kind(uint32_t kind) {
+    keeping = 0;
     if (!g_cfg.horsetown || kind == FARM_KIND || kind == STABLE_KIND || !area_ok()) return kind;
+    const uint16_t *v = gpu_vram();
+    for (int r = 0; r < PICS_H; r++) memcpy(kept[r], v + r * 1024 + PICS_X, sizeof kept[r]);
+    keeping = 1;
     return FARM_KIND;
+}
+
+/* 800BD238's end (800BD338): his pictures, loaded where the area's were, go to the lower half */
+void horse_pictures_moved(void) {
+    if (!keeping) return;
+    keeping = 0;
+    static uint16_t his[PICS_H][PICS_W];
+    const uint16_t *v = gpu_vram();
+    for (int r = 0; r < PICS_H; r++) memcpy(his[r], v + r * 1024 + PICS_X, sizeof his[r]);
+    int a = PICS_SPLIT - PICS_X;
+    send_rect(PICS_TO_A, PICS_TO_Y, a, PICS_H, &his[0][0], PICS_W);
+    send_rect(PICS_SPLIT, PICS_TO_Y, PICS_W - a, PICS_H, &his[0][a], PICS_W);
+    send_rect(PICS_X, 0, PICS_W, PICS_H, &kept[0][0], PICS_W);
+    uint32_t from = MEM_R32(PICS_TABLE + 16), to = MEM_R32(PICS_TABLE + 20);
+    if (from >= to || to > 2592) return;
+    for (uint32_t o = from; o + 8 <= to; o += 8) {
+        int x = (int16_t)MEM_R16(PICS_TABLE + o), y = (int16_t)MEM_R16(PICS_TABLE + o + 2);
+        if (x < PICS_X || x >= PICS_X + PICS_W || y < 0 || y >= PICS_H) continue;
+        if (x < PICS_SPLIT) x += PICS_TO_A - PICS_X;
+        MEM_W16(PICS_TABLE + o, (uint16_t)x);
+        MEM_W16(PICS_TABLE + o + 2, (uint16_t)(y + PICS_TO_Y));
+    }
 }
 
 /* the way out's map (v0 = its +2 just loaded, 800CDA9C; a1 its record), riding: 0 lets him out */
@@ -147,21 +202,27 @@ int horse_got_off(CPU *c) {
     return 1;
 }
 
-/* entry of 8010B8DC (a0 the horse): the grown horse picks nothing new to do */
-int horse_no_wander(CPU *c) {
-    return g_cfg.horsetown && c->r[4] == HORSE && grown();
+/* the grown horse is out of the farm and the stable */
+static int out_grown(void) {
+    int area = (int16_t)MEM_R16(HORSE + 48);
+    return grown() && area != FARM_KIND && area != STABLE_KIND;
 }
 
-/* entry of 8010B198 (a0 the horse): his steps, only when he comes to the whistle */
+/* entry of 8010B8DC (a0 the horse): out of the farm, the grown horse picks nothing new to do */
+int horse_no_wander(CPU *c) {
+    return g_cfg.horsetown && c->r[4] == HORSE && out_grown();
+}
+
+/* entry of 8010B198 (a0 the horse): his steps out of the farm, only when he comes to the whistle */
 int horse_no_steps(CPU *c) {
-    if (!g_cfg.horsetown || c->r[4] != HORSE || !grown()) return 0;
+    if (!g_cfg.horsetown || c->r[4] != HORSE || !out_grown()) return 0;
     return !((int16_t)MEM_R16(HORSE + 38) == RUN && MEM_R32(HORSE + 52) & WALKING_TO);
 }
 
 /* 8010B4D8 after what he does (8010B528, v0 = his flags just loaded): coming to the whistle ends
  * after RUN_MAX frames */
 uint32_t horse_run_end(CPU *c, uint32_t flags) {
-    if (!g_cfg.horsetown || c->r[16] != HORSE || !grown()) return flags;
+    if (!g_cfg.horsetown || c->r[16] != HORSE || !out_grown()) return flags;
     if ((int16_t)MEM_R16(HORSE + 38) != RUN || flags & KEEP_GOING) return flags;
     if (flags & WALKING_TO) {
         uint16_t t = (uint16_t)(MEM_R16(HORSE + 42) + 1);

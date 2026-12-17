@@ -337,6 +337,7 @@ int wild_dog_skip(CPU *c);
 void horse_area_start(CPU *c);                   /* horse.c: the horse goes to town (horsetown) */
 uint32_t horse_area_kind(uint32_t kind);
 uint32_t horse_pictures_kind(uint32_t kind);
+void horse_pictures_moved(void);
 uint32_t horse_way_out(uint32_t to, uint32_t way);
 int horse_got_off(CPU *c);
 int horse_no_wander(CPU *c);

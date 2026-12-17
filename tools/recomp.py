@@ -795,7 +795,7 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
 # The horse goes to town (horsetown, runtime/horse.c; site hooks run after their instruction): the
 # area's start of the horse (entry of 8010B67C, its area kind loaded at 8010B6B4), his pictures'
-# (800BD238, the kind loaded at 800BD264), riding out of an area (the way's +2 loaded at
+# (800BD238, the kind loaded at 800BD264; outside the farm moved to free VRAM at its end, 800BD338), riding out of an area (the way's +2 loaded at
 # 800CDA9C, a1 the way), getting off (entry of 800CF314), his frame (what he does ends before
 # 8010B528's flags; entries of 8010B8DC, a new thing to do, and 8010B198, his steps) and the new
 # day's (800DDF7C)
@@ -805,6 +805,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'].update({0x8010B67C: 'horse_area_start(c);',
                                       0x8010B198: 'if (horse_no_steps(c)) return;'})
 MODULE_SITE_HOOKS['GF_FARM'].update({0x8010B6B4: 'R[4] = horse_area_kind(R[4]);',
                                      0x800BD264: 'R[3] = horse_pictures_kind(R[3]);',
+                                     0x800BD338: 'horse_pictures_moved();',
                                      0x800CDA9C: 'R[2] = horse_way_out(R[2], R[5]);',
                                      0x8010B528: 'R[2] = horse_run_end(c, R[2]);',
                                      0x800DDF7C: 'horse_morning(c);'})
