@@ -27,9 +27,10 @@
  * His pictures go to VRAM 576-703 x 0-254 (the farm keeps it for him; the rects are in the table
  * his file puts at 8007AFF8: +16 / +20 the start and end of 8-byte x, y, w, h). The town's and the
  * mountain's own pictures are there, so outside the farm and the stable what was there is kept
- * (800BD264, before he is loaded) and put back after (800BD338), and he goes to the lower half,
- * free there: 576-639 to 768 (no one uses it) and 640-703 to 640 (the farm's own, loaded again on
- * the farm), y + 256; the table's rects follow. */
+ * (800BD264, before he is loaded) and put back after (800BD338), and he goes where VRAM is free
+ * there: 576-639 to 768-831 of the lower half (no one uses it), y + 256; 640-703 (the town's
+ * people are in 640-703 of the lower half) rect by rect into 768-895 of the upper half, rows 0-243
+ * (palettes below); his palette to 768,511. The table's rects follow. */
 #include "psx.h"
 #include "psx_recomp.h"
 #include "gpu.h"
@@ -70,9 +71,11 @@
 #define PICS_X 576
 #define PICS_W 128
 #define PICS_H 256
-#define PICS_SPLIT 640              /* 576-639 goes to 768, 640-703 to 640 */
+#define PICS_SPLIT 640              /* 576-639 goes to 768 (lower half), 640-703 is packed */
 #define PICS_TO_A 768
 #define PICS_TO_Y 256
+#define PACK_H 244                  /* 768-895 of the upper half: palettes from row 244 on */
+#define PACK_END 896
 
 static const uint8_t OUTDOOR[] = { 8, 12, 13, 14, 15, 20, 26, 29, 34, 39, 42, 44, 48, 52 };
 
@@ -148,9 +151,16 @@ static void send_rect(int x, int y, int w, int h, const uint16_t *px, int stride
     gpu_write_gp0(0xA0000000u);
     gpu_write_gp0((uint32_t)y << 16 | (uint32_t)x);
     gpu_write_gp0((uint32_t)h << 16 | (uint32_t)w);
+    uint32_t word = 0;              /* the halfwords go on from row to row, the last word padded */
+    int half = 0;
     for (int r = 0; r < h; r++)
-        for (int k = 0; k < w; k += 2)
-            gpu_write_gp0(px[r * stride + k] | (uint32_t)px[r * stride + k + 1] << 16);
+        for (int k = 0; k < w; k++) {
+            word |= (uint32_t)px[r * stride + k] << (half * 16);
+            if (half ^= 1) continue;
+            gpu_write_gp0(word);
+            word = 0;
+        }
+    if (half) gpu_write_gp0(word);
 }
 
 /* 800BD238's area kind (v1 just loaded, 800BD264): his pictures are loaded where he may be, and
@@ -164,25 +174,64 @@ uint32_t horse_pictures_kind(uint32_t kind) {
     return FARM_KIND;
 }
 
-/* 800BD238's end (800BD338): his pictures, loaded where the area's were, go to the lower half */
+/* where one of his rects goes: 576-639 keeps its place in 768-831 of the lower half; the rest
+ * (640-703) is put in columns, the tallest first, in 768-895 of the upper half above its palette
+ * rows; the palette (one row) in the lower half's last row */
+typedef struct { int x, y, w, h, to_x, to_y; } Pic;
+
+static int place(Pic *p, int n) {
+    int order[64], k, m = 0;
+    for (k = 0; k < n; k++) {
+        if (p[k].h == 1 && !(p[k].w & 15)) { p[k].to_x = PICS_TO_A; p[k].to_y = 511; continue; }
+        if (p[k].x < PICS_SPLIT) { p[k].to_x = p[k].x + PICS_TO_A - PICS_X; p[k].to_y = p[k].y + PICS_TO_Y; continue; }
+        int at = m++;
+        while (at > 0 && p[order[at - 1]].h < p[k].h) { order[at] = order[at - 1]; at--; }
+        order[at] = k;
+    }
+    int page = PICS_TO_A, cx = page, cy = 0, cw = 0;
+    for (k = 0; k < m; k++) {
+        Pic *q = &p[order[k]];
+        if (cy + q->h > PACK_H) { cx += cw; cy = 0; cw = 0; }
+        if (cx + q->w > page + 64) {
+            page += 64;
+            if (page >= PACK_END) return 0;
+            cx = page; cy = 0; cw = 0;
+        }
+        q->to_x = cx;
+        q->to_y = cy;
+        cy += q->h;
+        if (q->w > cw) cw = q->w;
+    }
+    return 1;
+}
+
+/* 800BD238's end (800BD338): his pictures, loaded where the area's were, go where the town and
+ * the mountain have nothing */
 void horse_pictures_moved(void) {
     if (!keeping) return;
     keeping = 0;
     static uint16_t his[PICS_H][PICS_W];
     const uint16_t *v = gpu_vram();
     for (int r = 0; r < PICS_H; r++) memcpy(his[r], v + r * 1024 + PICS_X, sizeof his[r]);
-    int a = PICS_SPLIT - PICS_X;
-    send_rect(PICS_TO_A, PICS_TO_Y, a, PICS_H, &his[0][0], PICS_W);
-    send_rect(PICS_SPLIT, PICS_TO_Y, PICS_W - a, PICS_H, &his[0][a], PICS_W);
     send_rect(PICS_X, 0, PICS_W, PICS_H, &kept[0][0], PICS_W);
     uint32_t from = MEM_R32(PICS_TABLE + 16), to = MEM_R32(PICS_TABLE + 20);
     if (from >= to || to > 2592) return;
-    for (uint32_t o = from; o + 8 <= to; o += 8) {
-        int x = (int16_t)MEM_R16(PICS_TABLE + o), y = (int16_t)MEM_R16(PICS_TABLE + o + 2);
-        if (x < PICS_X || x >= PICS_X + PICS_W || y < 0 || y >= PICS_H) continue;
-        if (x < PICS_SPLIT) x += PICS_TO_A - PICS_X;
-        MEM_W16(PICS_TABLE + o, (uint16_t)x);
-        MEM_W16(PICS_TABLE + o + 2, (uint16_t)(y + PICS_TO_Y));
+    Pic pic[64];
+    uint32_t at[64];
+    int n = 0;
+    for (uint32_t o = from; o + 8 <= to && n < 64; o += 8) {
+        Pic q = { (int16_t)MEM_R16(PICS_TABLE + o), (int16_t)MEM_R16(PICS_TABLE + o + 2),
+                  (int16_t)MEM_R16(PICS_TABLE + o + 4), (int16_t)MEM_R16(PICS_TABLE + o + 6), 0, 0 };
+        if (q.x < PICS_X || q.y < 0 || q.w <= 0 || q.h <= 0 || q.x + q.w > PICS_X + PICS_W ||
+            q.y + q.h > PICS_H || (q.x < PICS_SPLIT && q.x + q.w > PICS_SPLIT)) continue;
+        at[n] = o;
+        pic[n++] = q;
+    }
+    if (!place(pic, n)) return;
+    for (int k = 0; k < n; k++) {
+        send_rect(pic[k].to_x, pic[k].to_y, pic[k].w, pic[k].h, &his[pic[k].y][pic[k].x - PICS_X], PICS_W);
+        MEM_W16(PICS_TABLE + at[k], (uint16_t)pic[k].to_x);
+        MEM_W16(PICS_TABLE + at[k] + 2, (uint16_t)pic[k].to_y);
     }
 }
 
