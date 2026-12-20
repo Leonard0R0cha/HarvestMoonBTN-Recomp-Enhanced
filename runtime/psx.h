@@ -321,6 +321,8 @@ typedef struct {
     int  clockspeed;            /* the time's pace in percent, 100 = the game's (fixes.c) */
     int  clockminutes;          /* the clock shows every minute, not only the tens (fixes.c) */
     int  nowilddog;             /* the stray dog never comes to the farm at night (fixes.c) */
+    int  dogfollow;             /* three dog whistles make the dog follow the player (dog.c) */
+    int  petstats;              /* the animals' page in the START menu (friends.c) */
     int  eggmarks;              /* a badge with the egg's quality on its picture in the menus (marks.c) */
     int  outfitshop;            /* Anna sells outfits: the overalls in other colours (outfit.c) */
     int  tvmark;                /* a TV over the TV on Saturdays until TV Shopping is watched (marks.c) */
