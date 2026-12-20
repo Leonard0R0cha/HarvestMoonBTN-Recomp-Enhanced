@@ -309,6 +309,7 @@ typedef struct {
     int  shipopen;              /* X opens the shipping bin: take back what went in today (shipbin.c) */
     int  festivalwool;          /* the Harvest Sprites leave the sheep's wool before the Sheep Festival (sprites.c) */
     int  pileamount;            /* the storage menus ask how many of a pile go (fixes.c, with bagstack) */
+    int  hardmode;              /* tools cost more stamina, slower rest, dearer shops, cheaper shipping (hard.c) */
     int  bigfridge;             /* TV Shopping sells a big fridge: 64 more places (fridge.c) */
     int  doorreach;             /* the doors that open with X are taken from wider (fixes.c) */
     int  friendpage;            /* the START menu has a page of the town's friendships (friends.c) */
