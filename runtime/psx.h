@@ -307,6 +307,7 @@ typedef struct {
     int  eggreach;              /* the eggs on the floor are picked up from wider (fixes.c) */
     int  bagstack;              /* the items pile up to 99 in a place of the rucksack (fixes.c) */
     int  shipopen;              /* X opens the shipping bin: take back what went in today (shipbin.c) */
+    int  festivalwool;          /* the Harvest Sprites leave the sheep's wool before the Sheep Festival (sprites.c) */
     int  pileamount;            /* the storage menus ask how many of a pile go (fixes.c, with bagstack) */
     int  hardmode;              /* tools cost more stamina, slower rest, dearer shops, cheaper shipping (hard.c) */
     int  bigfridge;             /* TV Shopping sells a big fridge: 64 more places (fridge.c) */
