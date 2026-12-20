@@ -305,8 +305,10 @@ static void set_option(const char *key, const char *val) {
     else if (!strcmp(key, "birthdays")) g_cfg.birthdays = atoi(val);
     else if (!strcmp(key, "staminabar")) g_cfg.staminabar = atoi(val);
     else if (!strcmp(key, "bulkfood")) g_cfg.bulkfood = atoi(val);
+    else if (!strcmp(key, "shopcount")) g_cfg.shopcount = atoi(val);
     else if (!strcmp(key, "spritehire")) g_cfg.spritehire = atoi(val);
     else if (!strcmp(key, "spritespeed")) g_cfg.spritespeed = atoi(val);
+    else if (!strcmp(key, "spriteskill")) g_cfg.spriteskill = atoi(val);
     else if (!strcmp(key, "sturdygreenhouse")) g_cfg.sturdygreenhouse = atoi(val);
     else if (!strcmp(key, "biggreenhouse")) g_cfg.biggreenhouse = atoi(val);
     else if (!strcmp(key, "buildorder")) g_cfg.buildorder = atoi(val);
@@ -604,6 +606,7 @@ int main(int argc, char **argv) {
     g_cfg.spritechair = 1;
     g_cfg.spritespeed = 3;
     g_cfg.clockspeed = 100;
+    g_cfg.spriteskill = 5;
     g_cfg.shipreach = 1;
     g_cfg.shipfree = 1;
     g_cfg.edgefill = 1;

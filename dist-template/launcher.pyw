@@ -124,12 +124,14 @@ OPTIONS = [
     ('mods', 'behaviour', 'cropwalk', 'bool'),
     ('mods', 'behaviour', 'staminabar', 'bool'),
     ('mods', 'behaviour', 'bulkfood', 'bool'),
+    ('mods', 'behaviour', 'shopcount', 'bool'),
     ('mods', 'behaviour', 'bagstack', 'bool'),
     ('mods', 'behaviour', 'pileamount', 'bool'),
     ('hard', 'behaviour', 'hardmode', 'bool'),
     ('mods', 'behaviour', 'outfitshop', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
     ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
+    ('mods', 'behaviour', 'spriteskill', 'choice:1|2|3|4|5'),
     ('mods', 'behaviour', 'sturdygreenhouse', 'bool'),
     ('mods', 'behaviour', 'biggreenhouse', 'bool'),
     ('mods', 'behaviour', 'buildorder', 'bool'),
@@ -163,7 +165,7 @@ OPTIONS = [
      ('cheats', 'cheats', 'cheat_items', 'bool'), ('cheats', 'cheats', 'cheat_tools', 'bool')]
 COOP_PORT = '7845'
 # the game's default of a choice whose list is in order and does not start with it
-CHOICE_DEFAULT = {'spritespeed': '3'}
+CHOICE_DEFAULT = {'spritespeed': '3', 'spriteskill': '5'}
 
 
 def default_of(key, kind):
@@ -189,8 +191,8 @@ OPTION_GROUPS = {
              ('g_extras', False, ['emptybag', 'record'])],
     'mods': [('g_hud', False, ['staminabar', 'clock24', 'clockspeed', 'clockminutes', 'animalmarks', 'mailmark', 'tvmark', 'eggmarks', 'friendpage', 'petstats', 'birthdays']),
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
-             ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'dogfollow', 'festivalwool', 'spritehire', 'spritespeed']),
-             ('g_daily', False, ['earlycabinet', 'bulkfood', 'bagstack', 'pileamount', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop', 'bigfridge'])],
+             ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'dogfollow', 'festivalwool', 'spritehire', 'spritespeed', 'spriteskill']),
+             ('g_daily', False, ['earlycabinet', 'bulkfood', 'shopcount', 'bagstack', 'pileamount', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop', 'bigfridge'])],
     'hard': [('g_hard', False, ['hardmode'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
                  for g, keys in _PAD_GROUPS],
@@ -334,6 +336,7 @@ REQUIRES = {
     'texturepack3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'dumptextures3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'spritespeed': (lambda v: v('spritehire') == '1', 'need_spritehire'),
+    'spriteskill': (lambda v: v('spritehire') == '1', 'need_spritehire'),
     'pileamount': (lambda v: v('bagstack') == '1', 'need_bagstack'),
 }
 
@@ -414,6 +417,9 @@ TEXT = {
                        'tiredness (F) with bars and numbers.'),
         'bulkfood': ('Buy food in bulk', 'At a shop shelf you choose how many to buy: one stays in your '
                      'hands, the rest go to the rucksack and then to the fridge.'),
+        'shopcount': ('How many you have, in the shop', 'When you pick up something from a shop shelf, the '
+                      'question to buy it gets one more line: how many of it you already have, in the '
+                      'rucksack, the fridge, the cabinet and the tool chest.'),
         'bagstack': ('Items pile up in the rucksack', 'Up to 99 of the same item in one place of the rucksack, as '
                      'in the cabinet and the fridge. R2 puts what you hold on its pile and takes them out one at a '
                      'time; from the cabinet or the fridge a pile comes whole. Before turning this off, put the '
@@ -426,8 +432,9 @@ TEXT = {
         'pileamount': ('Choose how many of a pile', "Choose how many items of a pile to move instead of the whole pile: in the cabinet, the fridge, the shipping bin and the rucksack's window (Triangle).\nHow: pick up the pile with X, move the cursor to where it goes and press X again. A number appears:\n  Up / Down: 1 more / 1 less\n  Right / Left: 10 more / 10 less\n  X: moves that many\n  Circle: gives up (the pile stays picked up)\nThe place it goes to shows how many it will hold; the pile shows how many stay. It starts at the most: X twice still moves the whole pile. The tool chest has no piles. Needs \"Items pile up in the rucksack\"."),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
-                       'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
+                       'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed) and as skilled as you pick (see their skill).'),
         'spritespeed': ("Sprites' work speed", "How many times as fast the hired sprites walk and work: 1 = the game's own pace, 3 = the usual of this option, up to 6."),
+        'spriteskill': ("Sprites' skill", "How good the hired sprites are at their jobs: how many beds they harvest or water and how many animals they tend in a day, and from 200 they walk faster. 1 = the game's own (grows a little each day worked), 2 = from 64, 3 = from 128, 4 = from 200, 5 = the highest (255). It never lowers a skill they already have."),
         'sturdygreenhouse': ('Storm-proof greenhouse', 'Typhoons and blizzards no longer break the greenhouse. With the building order on, Gotz builds it: 10000G and 700 lumber.'),
         'biggreenhouse': ('Bigger greenhouse', 'The greenhouse is 12 rows deeper: 7 x 19 fields instead of 7 x 7. With the building order on, Gotz builds it after the storm-proof one: 30000G and 500 lumber. After that he can also widen it to the side (133 more fields): 80000G and 900 lumber.'),
         'buildorder': ('Pick the building order', 'Gotz asks which extension to build next (hen house, kitchen, barn, bigger house, greenhouse) instead of the fixed order; each keeps its own price and lumber.'),
@@ -562,6 +569,9 @@ TEXT = {
                        'cansaço (F) com barras e números.'),
         'bulkfood': ('Comprar comida em lote', 'Na prateleira da loja você escolhe quantas comprar: uma '
                      'fica na mão, o resto vai para a mochila e depois para a geladeira.'),
+        'shopcount': ('Quantos você tem, na loja', 'Quando você pega algo da prateleira da loja, a pergunta '
+                      'para comprar ganha mais uma linha: quantos desse você já tem, na mochila, na '
+                      'geladeira, no armário e no baú de ferramentas.'),
         'bagstack': ('Itens empilham na mochila', 'Até 99 do mesmo item num lugar da mochila, como no armário '
                      'e na geladeira. O R2 põe o que está na mão na pilha e tira um de cada vez; do armário ou da '
                      'geladeira a pilha vem inteira. Antes de desligar, guarde as pilhas no armário ou na '
@@ -573,8 +583,9 @@ TEXT = {
         'pileamount': ('Escolher quantos da pilha', "Escolha quantos itens de uma pilha mover, em vez de levar a pilha inteira: no armário, na geladeira, na caixa de envio e na janela da mochila (Triângulo).\nComo: pegue a pilha com X, leve o cursor até onde ela vai e aperte X de novo. Aparece um número:\n  Cima / Baixo: 1 a mais / 1 a menos\n  Direita / Esquerda: 10 a mais / 10 a menos\n  X: move essa quantidade\n  Círculo: desiste (a pilha continua pega)\nO lugar de destino mostra com quantos vai ficar; a pilha mostra quantos sobram. Começa no máximo: X duas vezes ainda leva tudo. O baú de ferramentas não tem pilhas. Precisa de \"Itens empilham na mochila\"."),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
-                       'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
+                       'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com a habilidade que você escolher (veja a habilidade).'),
         'spritespeed': ('Velocidade dos duendes', 'Quantas vezes mais rápido os duendes contratados andam e trabalham: 1 = o ritmo do jogo, 3 = o normal desta opção, até 6.'),
+        'spriteskill': ('Habilidade dos duendes', 'O quanto os duendes contratados são bons no trabalho: quantos canteiros colhem ou regam e quantos animais cuidam por dia, e a partir de 200 andam mais rápido. 1 = como no jogo (sobe um pouco a cada dia trabalhado), 2 = a partir de 64, 3 = a partir de 128, 4 = a partir de 200, 5 = o máximo (255). Nunca abaixa a habilidade que eles já têm.'),
         'sturdygreenhouse': ('Estufa resistente', 'Tufões e nevascas não quebram mais a estufa. Com a ordem das ampliações ligada, o Gotz constrói: 10000G e 700 de madeira.'),
         'biggreenhouse': ('Estufa maior', 'A estufa fica 12 fileiras mais funda: 7 x 19 canteiros em vez de 7 x 7. Com a ordem das ampliações ligada, o Gotz amplia depois da resistente: 30000G e 500 de madeira. Depois disso ele também alarga a estufa para o lado (mais 133 canteiros): 80000G e 900 de madeira.'),
         'buildorder': ('Escolher a ordem das ampliações', 'O Gotz pergunta qual ampliação construir (galinheiro, cozinha, estábulo, casa maior, estufa) em vez da ordem fixa; cada uma com seu preço e sua madeira.'),
@@ -713,6 +724,9 @@ TEXT = {
                        'cansancio (F) con barras y números.'),
         'bulkfood': ('Comprar comida por lotes', 'En el estante de la tienda eliges cuántas comprar: una '
                      'queda en tus manos, el resto va a la mochila y luego a la nevera.'),
+        'shopcount': ('Cuántos tienes, en la tienda', 'Cuando tomas algo del estante de la tienda, la '
+                      'pregunta para comprarlo tiene una línea más: cuántos de eso ya tienes, en la '
+                      'mochila, la nevera, el armario y el baúl de herramientas.'),
         'bagstack': ('Objetos apilados en la mochila', 'Hasta 99 del mismo objeto en un hueco de la mochila, '
                      'como en el armario y la nevera. R2 pone lo que llevas en la mano en su pila y saca uno cada '
                      'vez; del armario o la nevera la pila viene entera. Antes de desactivarlo, guarda las pilas '
@@ -725,8 +739,9 @@ TEXT = {
         'pileamount': ('Elegir cuántos de la pila', "Elige cuántos objetos de una pila mover, en vez de la pila entera: en el armario, la nevera, la caja de envío y la ventana de la mochila (Triángulo).\nCómo: coge la pila con X, lleva el cursor a donde va y pulsa X otra vez. Aparece un número:\n  Arriba / Abajo: 1 más / 1 menos\n  Derecha / Izquierda: 10 más / 10 menos\n  X: mueve esa cantidad\n  Círculo: cancela (la pila sigue cogida)\nEl sitio de destino muestra cuántos tendrá; la pila muestra cuántos quedan. Empieza en el máximo: X dos veces sigue llevando todo. El baúl de herramientas no tiene pilas. Necesita \"Objetos apilados en la mochila\"."),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
-                       'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
+                       'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con la habilidad que elijas (mira la habilidad).'),
         'spritespeed': ('Velocidad de los duendes', 'Cuántas veces más rápido caminan y trabajan los duendes contratados: 1 = el ritmo del juego, 3 = lo normal de esta opción, hasta 6.'),
+        'spriteskill': ('Habilidad de los duendes', 'Lo buenos que son los duendes contratados en su trabajo: cuántos cultivos cosechan o riegan y cuántos animales cuidan al día, y desde 200 caminan más rápido. 1 = como en el juego (sube un poco cada día trabajado), 2 = desde 64, 3 = desde 128, 4 = desde 200, 5 = el máximo (255). Nunca baja la habilidad que ya tienen.'),
         'sturdygreenhouse': ('Invernadero resistente', 'Los tifones y las ventiscas ya no rompen el invernadero. Con el orden de ampliaciones activo, Gotz lo construye: 10000G y 700 de madera.'),
         'biggreenhouse': ('Invernadero más grande', 'El invernadero tiene 12 filas más de fondo: 7 x 19 parcelas en vez de 7 x 7. Con el orden de ampliaciones activo, Gotz lo amplía después del resistente: 30000G y 500 de madera. Después también puede ensancharlo hacia un lado (133 parcelas más): 80000G y 900 de madera.'),
         'buildorder': ('Elegir el orden de las ampliaciones', 'Gotz pregunta qué ampliación construir (gallinero, cocina, establo, casa más grande, invernadero) en vez del orden fijo; cada una con su precio y su madera.'),
