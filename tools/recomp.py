@@ -779,8 +779,9 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800FB8B4] = 'if (ja_advance()) R[2] = 206;'      
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB840] = 'R[30] = ja_clock(R[22] - 24568u, R[30]);'  # the time in 24 hours (and clock24)
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8AC] = 'R[6] = clock_colon_x(R[6]);'             # the colon's x
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB830] = 'R[4] = clock_units(R[4]);'               # clockminutes: the minute's units
-# clockspeed (runtime/fixes.c): the pace the sub-minute counts to, v0 made again from it
-MODULE_SITE_HOOKS['GF_FARM'][0x800C0B64] = 'R[6] = clock_pace(R[6]); R[2] = R[6] >> 31;'
+# clockspeed (runtime/fixes.c) and hard mode's clock (runtime/hard.c): the pace the sub-minute counts
+# to (a2), the two in a row, v0 made again from it
+MODULE_SITE_HOOKS['GF_FARM'][0x800C0B64] = 'R[6] = hard_clock_pace(clock_pace(R[6])); R[2] = R[6] >> 31;'
 # The shipments and income pages' titles (a1 just set; runtime/japanese.c) on the farm name's line in Japanese
 MODULE_SITE_HOOKS['GF_FARM'][0x800FC9F8] = 'ja_page_title(c);'
 MODULE_SITE_HOOKS['GF_FARM'][0x800FD630] = 'ja_page_title(c);'
@@ -807,9 +808,6 @@ MODULE_SITE_HOOKS['GF_FARM'].update({0x800F3C2C: 'R[2] = hard_sell(R[2]);', 0x80
 MODULE_SITE_HOOKS['GF_FARM'][0x800EFBF0] = 'hard_friend_set(c);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011FEA0] = 'hard_friend_all(c, 0);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011FF0C] = 'hard_friend_all(c, 1);'
-# Hard mode's clock (runtime/hard.c): the clock's pace (a2) made smaller where 800C0B64's srl
-# makes v0 from it, so v0 is made again
-MODULE_SITE_HOOKS['GF_FARM'][0x800C0B64] = 'R[6] = hard_clock_pace(R[6]); R[2] = R[6] >> 31;'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})
