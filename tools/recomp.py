@@ -570,6 +570,13 @@ MODULE_SITE_HOOKS = {
                 # the Harvest Sprites' spots at home (80110E34 copies one to the sprite in a0): the
                 # spot's z, loaded at 80110E78, for the yellow one moves it off the chair (runtime/fixes.c)
                 0x80110E78: 'R[6] = sprite_spot_z(R[6], R[4]);',
+                # the Harvest Sprites' pick of an animal to care for (80110944, on screen and off): a
+                # sheep is picked for its wool when its +180 (loaded at 80110AE8, a1 the animal) is 7
+                # or more; before the Sheep Festival it is left (festivalwool, runtime/sprites.c)
+                0x80110AE8: 'R[2] = sprite_wool_ready(R[2], R[5]);',
+                # ... and the shearing itself (the sheep's action 8, 800E1404, its wool loaded at 800E144C,
+                # s0 the sheep): a sprite brushing a sheep in the barn shears it too, picked or not
+                0x800E144C: 'R[2] = sprite_wool_shear(R[2], R[16]);',
                 # bulk food: the shelf's buy question (8011C298): its yes / no (s0 after the jal at
                 # 8011C468) and the payment (a0 = minus the price, 8011C514) (runtime/fixes.c)
                 0x8011C470: 'R[16] = bulk_food_yes(c, R[16]);',
@@ -771,6 +778,9 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800FB7C8] = 'if (ja_advance()) R[2] = 161 + 12;'
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8B4] = 'if (ja_advance()) R[2] = 206;'           # ... and its colon
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB840] = 'R[30] = ja_clock(R[22] - 24568u, R[30]);'  # the time in 24 hours (and clock24)
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8AC] = 'R[6] = clock_colon_x(R[6]);'             # the colon's x
+MODULE_SITE_HOOKS['GF_FARM'][0x800FB830] = 'R[4] = clock_units(R[4]);'               # clockminutes: the minute's units
+# clockspeed (runtime/fixes.c): the pace the sub-minute counts to, v0 made again from it
+MODULE_SITE_HOOKS['GF_FARM'][0x800C0B64] = 'R[6] = clock_pace(R[6]); R[2] = R[6] >> 31;'
 # The shipments and income pages' titles (a1 just set; runtime/japanese.c) on the farm name's line in Japanese
 MODULE_SITE_HOOKS['GF_FARM'][0x800FC9F8] = 'ja_page_title(c);'
 MODULE_SITE_HOOKS['GF_FARM'][0x800FD630] = 'ja_page_title(c);'
@@ -793,6 +803,10 @@ MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x
 # of the branch after the rand(10) of 800CFA48) and the dog itself (object 347, 800CE744)
 MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
+# The dog follows you (dogfollow, runtime/dog.c): the whistle handed over (entry of 800D2764, a0 1 the
+# dog's) and each frame of the farm's areas (entry of 800D2710)
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'dog_whistled(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2710] = 'dog_follow_tick(c);'
 # Piles in the rucksack (bagstack, runtime/fixes.c; site hooks run after their instruction): R2's
 # "is the last place free" (800CB674) and its copy of the hands there (800C6328), R2 taking the
 # first place (back from 800C9DE8 at 800C8F44), and the number drawn on a place of the storage menus

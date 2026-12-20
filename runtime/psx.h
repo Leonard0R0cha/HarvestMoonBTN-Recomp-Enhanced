@@ -307,6 +307,7 @@ typedef struct {
     int  eggreach;              /* the eggs on the floor are picked up from wider (fixes.c) */
     int  bagstack;              /* the items pile up to 99 in a place of the rucksack (fixes.c) */
     int  shipopen;              /* X opens the shipping bin: take back what went in today (shipbin.c) */
+    int  festivalwool;          /* the Harvest Sprites leave the sheep's wool before the Sheep Festival (sprites.c) */
     int  pileamount;            /* the storage menus ask how many of a pile go (fixes.c, with bagstack) */
     int  bigfridge;             /* TV Shopping sells a big fridge: 64 more places (fridge.c) */
     int  doorreach;             /* the doors that open with X are taken from wider (fixes.c) */
@@ -318,7 +319,11 @@ typedef struct {
     int  bellherd;              /* the bell leads the barn's animals out, the farm's in (bell.c) */
     int  animalmarks;           /* icons over the animals for the cares left today (marks.c) */
     int  clock24;               /* the clock in 24 hours, without AM / PM (japanese.c) */
+    int  clockspeed;            /* the time's pace in percent, 100 = the game's (fixes.c) */
+    int  clockminutes;          /* the clock shows every minute, not only the tens (fixes.c) */
     int  nowilddog;             /* the stray dog never comes to the farm at night (fixes.c) */
+    int  dogfollow;             /* three dog whistles make the dog follow the player (dog.c) */
+    int  petstats;              /* the animals' page in the START menu (friends.c) */
     int  eggmarks;              /* a badge with the egg's quality on its picture in the menus (marks.c) */
     int  outfitshop;            /* Anna sells outfits: the overalls in other colours (outfit.c) */
     int  tvmark;                /* a TV over the TV on Saturdays until TV Shopping is watched (marks.c) */
