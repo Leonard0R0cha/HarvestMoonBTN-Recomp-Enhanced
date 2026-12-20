@@ -581,6 +581,8 @@ MODULE_SITE_HOOKS = {
                 # 8011C468) and the payment (a0 = minus the price, 8011C514) (runtime/fixes.c)
                 0x8011C470: 'R[16] = bulk_food_yes(c, R[16]);',
                 0x8011C514: 'R[4] = bulk_food_pay(c, R[4]);',
+                # shopcount: the question's text set (8011C384, in its jal's delay slot: a1 the text)
+                0x8011C388: 'shop_count_ask(c);',
                 0x8011BC54: 'R[4] = bulk_feed_most(c, R[4]);',   # fodder / chicken feed: how many (a0 = 99)
                 # ... and at the winery (shop 19, 80119AF0): the item chosen (a0 of its price,
                 # 80119CF8), its payment (a0 = minus the price, 80119CFC), the thanks' text and the
@@ -742,7 +744,7 @@ MODULE_ENTRY_HOOKS['GF_FARM'][0x801105C8] = 'sprite_pick_from(c);'  # a sprite p
 MODULE_ENTRY_HOOKS['GF_FARM'][0x80110658] = 'if (sprite_pick_bed(c)) return;'  # ... the nearest
 MODULE_ENTRY_HOOKS['GF_FARM'][0x801103E8] = 'sprite_face_bed(c);'  # a sprite waters the bed ahead ...
 MODULE_ENTRY_HOOKS['GF_FARM'][0x8011031C] = 'sprite_face_bed(c);'  # ... or harvests it: facing it
-SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); fridge_text_loaded(); shipbin_text_loaded();'
+SITE_HOOKS[0x80022A94] = 'sprite_text_loaded(); build_text_loaded(); birthday_text_loaded(); outfit_text_loaded(); fridge_text_loaded(); shipbin_text_loaded(); shop_count_text_loaded();'
 ENTRY_HOOKS[0x80022B98] = 'sprite_text_tick(c); outfit_text_tick(c);'
 SITE_HOOKS[0x80022CDC] = 'sprite_menu_answered(c, R[4]); build_menu_answered(R[4]); outfit_menu_answered(c, R[4]);'   # a menu's answer, just stored at gp+836
 # The carpenter's building order (buildorder, runtime/buildorder.c; site hooks run after their
@@ -778,6 +780,10 @@ MODULE_SITE_HOOKS['GF_FARM'][0x800FB7C8] = 'if (ja_advance()) R[2] = 161 + 12;'
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8B4] = 'if (ja_advance()) R[2] = 206;'           # ... and its colon
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB840] = 'R[30] = ja_clock(R[22] - 24568u, R[30]);'  # the time in 24 hours (and clock24)
 MODULE_SITE_HOOKS['GF_FARM'][0x800FB8AC] = 'R[6] = clock_colon_x(R[6]);'             # the colon's x
+MODULE_SITE_HOOKS['GF_FARM'][0x800FB830] = 'R[4] = clock_units(R[4]);'               # clockminutes: the minute's units
+# clockspeed (runtime/fixes.c) and hard mode's clock (runtime/hard.c): the pace the sub-minute counts
+# to (a2), the two in a row, v0 made again from it
+MODULE_SITE_HOOKS['GF_FARM'][0x800C0B64] = 'R[6] = hard_clock_pace(clock_pace(R[6])); R[2] = R[6] >> 31;'
 # The shipments and income pages' titles (a1 just set; runtime/japanese.c) on the farm name's line in Japanese
 MODULE_SITE_HOOKS['GF_FARM'][0x800FC9F8] = 'ja_page_title(c);'
 MODULE_SITE_HOOKS['GF_FARM'][0x800FD630] = 'ja_page_title(c);'
@@ -793,6 +799,17 @@ MODULE_SITE_HOOKS['GF_FARM'][0x8010BC18] = 'horse_talked(c);'
 # (80015BF0, back at 800EE5EC). The picture is 4:3, so the frames it is in are shown at 4:3
 # (runtime/platform_sdl.c).
 MODULE_SITE_HOOKS['GF_FARM'][0x800EE5EC] = 'platform_picture_drawn();'
+# Hard mode (hardmode, runtime/hard.c; site hooks run after their instruction): the stamina and
+# tiredness changes (800D622C, skipped when hard_stamina says so), the shops' price (800D6014, a leaf)
+# and what the shipping bin pays (800D603C's value in R2 after its calls at 800F3C24 and 800F3E78).
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D622C] = 'if (hard_stamina(c)) { R[2] = 1; return; }'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D6014] = 'if (hard_buy(c)) return;'
+MODULE_SITE_HOOKS['GF_FARM'].update({0x800F3C2C: 'R[2] = hard_sell(R[2]);', 0x800F3E80: 'R[2] = hard_sell(R[2]);'})
+# Hard mode's friendships (runtime/hard.c): the event scripts' variables (the new value at
+# sp+20 after 800EFBF0's sw, s0 where it goes) and the routines that change everyone's at once
+MODULE_SITE_HOOKS['GF_FARM'][0x800EFBF0] = 'hard_friend_set(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8011FEA0] = 'hard_friend_all(c, 0);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x8011FF0C] = 'hard_friend_all(c, 1);'
 # The letter over the mailbox (mailmark, runtime/marks.c): after the farmer is drawn (800C9E90 on
 # foot, 800CA580 on the horse)
 MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x800CA5C4)})

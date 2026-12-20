@@ -335,6 +335,8 @@ uint32_t sprite_wool_shear(uint32_t wool, uint32_t rec);     /* festivalwool */
 void sprite_face_bed(CPU *c);
 uint32_t bulk_food_pay(CPU *c, uint32_t minus_price);
 uint32_t greenhouse_storm(uint32_t breaks);
+uint32_t clock_pace(uint32_t pace);
+uint32_t clock_units(uint32_t zero);
 uint32_t wild_dog_mark(uint32_t mark);
 int wild_dog_skip(CPU *c);
 void dog_whistled(CPU *c);                       /* dog.c: the dog follows (dogfollow) */
@@ -397,6 +399,12 @@ uint32_t bag_stack_menu_number(uint32_t kind, uint32_t e);
 int bag_stack_window(CPU *c);
 uint32_t bag_stack_window_number(uint32_t kind, uint32_t e);
 int pile_amount_input(CPU *c);                         /* how many of a pile (pileamount) */
+int hard_stamina(CPU *c);               /* hard.c: hardmode, 800D622C's entry (1 = skip it) */
+int hard_buy(CPU *c);                   /* hard.c: hardmode, a shop's price (1 = in R2) */
+uint32_t hard_sell(uint32_t v);         /* hard.c: hardmode, what the shipping bin pays */
+void hard_friend_set(CPU *c);           /* hard.c: hardmode, the scripts' new value (800EFBF0) */
+void hard_friend_all(CPU *c, int love); /* hard.c: hardmode, everyone's (8011FEA0 / 8011FF0C) */
+uint32_t hard_clock_pace(uint32_t pace); /* hard.c: hardmode, the clock's pace (800C0B64) */
 void pile_amount_draw(CPU *c);
 int pile_amount_number(CPU *c);
 void pile_window_input(CPU *c);
@@ -434,6 +442,10 @@ int fridge_phone_buy(CPU *c);
 void fridge_text_loaded(void);
 void text_write(uint32_t addr, uint32_t max, const char *s);   /* fridge.c: the port's words in the game's glyphs */
 uint32_t shipbin_title(uint32_t a3);     /* shipbin.c: the storage menu's title, the bin's name */
+int text_add_line(const char *s);       /* fridge.c: a line of the port's words after the text just loaded */
+int fridge_count(int16_t item);         /* fridge.c: how many of an item the fridge keeps */
+void shop_count_ask(CPU *c);            /* fixes.c: shopcount, the shelf's question asked */
+void shop_count_text_loaded(void);      /* fixes.c: shopcount, ... and its text loaded */
 void text_put_own(const char *s);       /* fridge.c: the port's words over the text just loaded */
 void shipbin_text_loaded(void);         /* shipbin.c: the bin's question over the cabinet's */
 int fridge_zack_new(CPU *c);
