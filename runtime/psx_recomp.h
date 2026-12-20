@@ -335,6 +335,8 @@ uint32_t sprite_wool_shear(uint32_t wool, uint32_t rec);     /* festivalwool */
 void sprite_face_bed(CPU *c);
 uint32_t bulk_food_pay(CPU *c, uint32_t minus_price);
 uint32_t greenhouse_storm(uint32_t breaks);
+uint32_t clock_pace(uint32_t pace);
+uint32_t clock_units(uint32_t zero);
 uint32_t wild_dog_mark(uint32_t mark);
 int wild_dog_skip(CPU *c);
 void dog_whistled(CPU *c);                       /* dog.c: the dog follows (dogfollow) */

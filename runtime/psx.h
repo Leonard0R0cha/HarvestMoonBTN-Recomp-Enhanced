@@ -319,6 +319,8 @@ typedef struct {
     int  bellherd;              /* the bell leads the barn's animals out, the farm's in (bell.c) */
     int  animalmarks;           /* icons over the animals for the cares left today (marks.c) */
     int  clock24;               /* the clock in 24 hours, without AM / PM (japanese.c) */
+    int  clockspeed;            /* the time's pace in percent, 100 = the game's (fixes.c) */
+    int  clockminutes;          /* the clock shows every minute, not only the tens (fixes.c) */
     int  nowilddog;             /* the stray dog never comes to the farm at night (fixes.c) */
     int  dogfollow;             /* three dog whistles make the dog follow the player (dog.c) */
     int  petstats;              /* the animals' page in the START menu (friends.c) */
@@ -331,6 +333,7 @@ typedef struct {
     int  sturdygreenhouse;      /* typhoons and blizzards do not break the greenhouse */
     int  spritehire;            /* the Chef hires the sprites: how many, 1 week / 30 days, paid; spring too */
     int  spritespeed;           /* with spritehire: frames a sprite at work runs in one (1-6, 3) */
+    int  spriteskill;           /* with spritehire: the sprites' skill level (1 the game's own - 5 the highest, 5) */
     int  shopcount;             /* the shelf's buy question says how many the player has (fixes.c) */
     int  bulkfood;              /* how many of a food on a shop's shelf, the rest to the rucksack / fridge */
     int  cheat_money;           /* cheats (cheats.c): the money on the farm the first time (0 = off) */

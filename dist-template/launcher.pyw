@@ -130,6 +130,7 @@ OPTIONS = [
     ('mods', 'behaviour', 'outfitshop', 'bool'),
     ('mods', 'behaviour', 'spritehire', 'bool'),
     ('mods', 'behaviour', 'spritespeed', 'choice:1|2|3|4|5|6'),
+    ('mods', 'behaviour', 'spriteskill', 'choice:1|2|3|4|5'),
     ('mods', 'behaviour', 'sturdygreenhouse', 'bool'),
     ('mods', 'behaviour', 'biggreenhouse', 'bool'),
     ('mods', 'behaviour', 'buildorder', 'bool'),
@@ -147,6 +148,8 @@ OPTIONS = [
     ('mods', 'behaviour', 'eggmarks', 'bool'),
     ('mods', 'behaviour', 'tvmark', 'bool'),
     ('mods', 'behaviour', 'clock24', 'bool'),
+    ('mods', 'behaviour', 'clockspeed', 'choice:100|85|70|50|35|25'),
+    ('mods', 'behaviour', 'clockminutes', 'bool'),
     ('mods', 'behaviour', 'randomnames', 'bool'),
     ('mods', 'behaviour', 'friendpage', 'bool'),
     ('mods', 'behaviour', 'petstats', 'bool'),
@@ -161,7 +164,7 @@ OPTIONS = [
      ('cheats', 'cheats', 'cheat_items', 'bool'), ('cheats', 'cheats', 'cheat_tools', 'bool')]
 COOP_PORT = '7845'
 # the game's default of a choice whose list is in order and does not start with it
-CHOICE_DEFAULT = {'spritespeed': '3'}
+CHOICE_DEFAULT = {'spritespeed': '3', 'spriteskill': '5'}
 
 
 def default_of(key, kind):
@@ -185,9 +188,9 @@ OPTION_GROUPS = {
              ('g_text', False, ['textspeed', 'skipscenes', 'fastforward']),
              ('g_card', False, ['autoslot', 'fastcard']),
              ('g_extras', False, ['emptybag', 'record'])],
-    'mods': [('g_hud', False, ['staminabar', 'clock24', 'animalmarks', 'mailmark', 'tvmark', 'eggmarks', 'friendpage', 'petstats', 'birthdays']),
+    'mods': [('g_hud', False, ['staminabar', 'clock24', 'clockspeed', 'clockminutes', 'animalmarks', 'mailmark', 'tvmark', 'eggmarks', 'friendpage', 'petstats', 'birthdays']),
              ('g_farm', False, ['cropwalk', 'buildorder', 'sturdygreenhouse', 'biggreenhouse']),
-             ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'dogfollow', 'festivalwool', 'spritehire', 'spritespeed']),
+             ('g_animals', False, ['bellherd', 'runthrough', 'nowilddog', 'dogfollow', 'festivalwool', 'spritehire', 'spritespeed', 'spriteskill']),
              ('g_daily', False, ['earlycabinet', 'bulkfood', 'shopcount', 'bagstack', 'pileamount', 'doorreach', 'eggreach', 'shipopen', 'randomnames', 'outfitshop', 'bigfridge'])],
     'keyboard': [('g_' + g, True, ['key_' + b for b in keys] + (['key_screenshot'] if g == 'menu' else []))
                  for g, keys in _PAD_GROUPS],
@@ -331,6 +334,7 @@ REQUIRES = {
     'texturepack3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'dumptextures3d': (lambda v: _up2(v) and v('pgxp') == '1', 'need_pgxp'),
     'spritespeed': (lambda v: v('spritehire') == '1', 'need_spritehire'),
+    'spriteskill': (lambda v: v('spritehire') == '1', 'need_spritehire'),
     'pileamount': (lambda v: v('bagstack') == '1', 'need_bagstack'),
 }
 
@@ -422,8 +426,9 @@ TEXT = {
         'pileamount': ('Choose how many of a pile', "Choose how many items of a pile to move instead of the whole pile: in the cabinet, the fridge, the shipping bin and the rucksack's window (Triangle).\nHow: pick up the pile with X, move the cursor to where it goes and press X again. A number appears:\n  Up / Down: 1 more / 1 less\n  Right / Left: 10 more / 10 less\n  X: moves that many\n  Circle: gives up (the pile stays picked up)\nThe place it goes to shows how many it will hold; the pile shows how many stay. It starts at the most: X twice still moves the whole pile. The tool chest has no piles. Needs \"Items pile up in the rucksack\"."),
         'spritehire': ('Hire the sprites through the Chef', 'The Chef asks how many of the free sprites go '
                        'and for how long: 1 week (200G each) or 30 days (450G each). Talk to a hired sprite to change its '
-                       'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed), with their skills at the highest.'),
+                       'see how many are at each job and pick, with left or right, what to do (a job, renew for 1 week or 30 days, or dismiss) and how many of them (e.g. 3 watering, 2 harvesting, 2 with the animals). Sprites also work in spring, faster (see their speed) and as skilled as you pick (see their skill).'),
         'spritespeed': ("Sprites' work speed", "How many times as fast the hired sprites walk and work: 1 = the game's own pace, 3 = the usual of this option, up to 6."),
+        'spriteskill': ("Sprites' skill", "How good the hired sprites are at their jobs: how many beds they harvest or water and how many animals they tend in a day, and from 200 they walk faster. 1 = the game's own (grows a little each day worked), 2 = from 64, 3 = from 128, 4 = from 200, 5 = the highest (255). It never lowers a skill they already have."),
         'sturdygreenhouse': ('Storm-proof greenhouse', 'Typhoons and blizzards no longer break the greenhouse. With the building order on, Gotz builds it: 10000G and 700 lumber.'),
         'biggreenhouse': ('Bigger greenhouse', 'The greenhouse is 12 rows deeper: 7 x 19 fields instead of 7 x 7. With the building order on, Gotz builds it after the storm-proof one: 30000G and 500 lumber. After that he can also widen it to the side (133 more fields): 80000G and 900 lumber.'),
         'buildorder': ('Pick the building order', 'Gotz asks which extension to build next (hen house, kitchen, barn, bigger house, greenhouse) instead of the fixed order; each keeps its own price and lumber.'),
@@ -449,6 +454,8 @@ TEXT = {
         'eggmarks': ('Egg quality on the icon', 'A small badge on the egg icon in the rucksack, fridge and cabinet shows its quality: N normal (grey), G good (blue), E excellent (gold). The three eggs look the same otherwise.'),
         'mailmark': ('Letter over the mailbox', 'While a letter is waiting in the mailbox on your farm, a small envelope floats over it. It goes away once you read the letter.'),
         'tvmark': ('TV over the TV on Saturdays', 'On Saturdays, the day of TV Shopping (kitchen things), a small TV floats over the TV in your house. It goes away once you have seen the offer of the day, or when you already own everything it sells.'),
+        'clockspeed': ('Clock speed (%)', 'How fast the time goes, in percent of the original: 100 = original, 70 = a day lasts about 1.4 times as long, 50 = twice as long. Only the clock is slower: people, animals and you walk as before.'),
+        'clockminutes': ('Clock minute by minute', 'The clock shows every minute (6:01, 6:02...) instead of jumping 10 minutes at a time. The game already counts every minute, only the clock hid them.'),
         'clock24': ('Clock in 24 hours', 'The clock shows the time of day in 24 hours, like 14:30 instead of PM 2:30. The Japanese version already is like this.'),
         'friendpage': ('Town friendships page', 'One more page in the START menu (Left / Right): the 32 people of the town with their hearts (the bachelorettes in their heart colour), and a speech bubble / a gift by whoever you talked to / gave a gift to today; Up / Down pick one to see their portrait (the redrawn one with Redrawn portraits), a tick if you talked to them and gave them a gift today, and their points (the love of a bachelorette, the friendship of the others: 25 a heart).'),
         'petstats': ('Animals page', "One more page in the START menu (Left / Right), after the town friendships: the dog, the horse, the cows, the sheep and the chickens with their hearts and points (0 to 255). By the one chosen: the dog's and the horse's training (0 to 255; the dog's goes up the night after a game of ball or a while following you, the horse's after a ride) and whether today counts for it, and whether it was brushed and talked to today."),
@@ -566,8 +573,9 @@ TEXT = {
         'pileamount': ('Escolher quantos da pilha', "Escolha quantos itens de uma pilha mover, em vez de levar a pilha inteira: no armário, na geladeira, na caixa de envio e na janela da mochila (Triângulo).\nComo: pegue a pilha com X, leve o cursor até onde ela vai e aperte X de novo. Aparece um número:\n  Cima / Baixo: 1 a mais / 1 a menos\n  Direita / Esquerda: 10 a mais / 10 a menos\n  X: move essa quantidade\n  Círculo: desiste (a pilha continua pega)\nO lugar de destino mostra com quantos vai ficar; a pilha mostra quantos sobram. Começa no máximo: X duas vezes ainda leva tudo. O baú de ferramentas não tem pilhas. Precisa de \"Itens empilham na mochila\"."),
         'spritehire': ('Contratar os duendes pelo Chef', 'O Chef pergunta quantos dos duendes livres vão e por '
                        'quanto tempo: 1 semana (200G cada) ou 30 dias (450G cada). Fale com um duende contratado para '
-                       'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com as habilidades no máximo.'),
+                       'ver quantos estão em cada trabalho e escolher, com esquerda ou direita, o que fazer (um trabalho, renovar por 1 semana ou 30 dias, ou dispensar) e quantos deles (ex.: 3 regando, 2 colhendo, 2 nos animais). Eles também trabalham na primavera, mais rápido (veja a velocidade) e com a habilidade que você escolher (veja a habilidade).'),
         'spritespeed': ('Velocidade dos duendes', 'Quantas vezes mais rápido os duendes contratados andam e trabalham: 1 = o ritmo do jogo, 3 = o normal desta opção, até 6.'),
+        'spriteskill': ('Habilidade dos duendes', 'O quanto os duendes contratados são bons no trabalho: quantos canteiros colhem ou regam e quantos animais cuidam por dia, e a partir de 200 andam mais rápido. 1 = como no jogo (sobe um pouco a cada dia trabalhado), 2 = a partir de 64, 3 = a partir de 128, 4 = a partir de 200, 5 = o máximo (255). Nunca abaixa a habilidade que eles já têm.'),
         'sturdygreenhouse': ('Estufa resistente', 'Tufões e nevascas não quebram mais a estufa. Com a ordem das ampliações ligada, o Gotz constrói: 10000G e 700 de madeira.'),
         'biggreenhouse': ('Estufa maior', 'A estufa fica 12 fileiras mais funda: 7 x 19 canteiros em vez de 7 x 7. Com a ordem das ampliações ligada, o Gotz amplia depois da resistente: 30000G e 500 de madeira. Depois disso ele também alarga a estufa para o lado (mais 133 canteiros): 80000G e 900 de madeira.'),
         'buildorder': ('Escolher a ordem das ampliações', 'O Gotz pergunta qual ampliação construir (galinheiro, cozinha, estábulo, casa maior, estufa) em vez da ordem fixa; cada uma com seu preço e sua madeira.'),
@@ -593,6 +601,8 @@ TEXT = {
         'eggmarks': ('Qualidade no ícone do ovo', 'Uma marquinha no ícone do ovo na mochila, na geladeira e no armário mostra a qualidade: N normal (cinza), B boa (azul), O ótima (dourada). Sem ela os três ovos são iguais.'),
         'mailmark': ('Cartinha na caixa de correio', 'Quando chega carta na caixa de correio da fazenda, aparece uma cartinha em cima dela. Some depois que você lê a carta.'),
         'tvmark': ('Aviso na TV aos sábados', 'Aos sábados, dia do TV Shopping (utensílios de cozinha), aparece uma televisãozinha em cima da TV da sua casa. Some depois que você vê a oferta do dia, ou quando já tem tudo o que ele vende.'),
+        'clockspeed': ('Velocidade do relógio (%)', 'Quão rápido o tempo passa, em porcentagem do original: 100 = original, 70 = o dia dura umas 1,4 vezes mais, 50 = o dobro. Só o relógio fica mais lento: pessoas, animais e você andam como antes.'),
+        'clockminutes': ('Relógio minuto a minuto', 'O relógio mostra cada minuto (6:01, 6:02...) em vez de pular de 10 em 10. O jogo já conta todos os minutos, só o relógio escondia.'),
         'clock24': ('Relógio de 24 horas', 'O relógio mostra a hora no formato 24 horas, como 14:30 em vez de PM 2:30. A versão em japonês já é assim.'),
         'friendpage': ('Página de amizades da cidade', 'Mais uma página no menu START (Esquerda / Direita): os 32 moradores com os corações (as garotas na cor do coração delas), e um balão / um presente ao lado de quem você conversou / deu presente hoje; Cima / Baixo escolhem um para ver o retrato (o redesenhado, com Retratos redesenhados), um certo se você já conversou e deu presente hoje, e os pontos (o amor das garotas, a amizade dos outros: 25 por coração).'),
         'petstats': ('Página dos animais', "Mais uma página no menu START (Esquerda / Direita), depois da de amizades: o cachorro, o cavalo, as vacas, as ovelhas e as galinhas com os corações e os pontos (0 a 255). No escolhido: o treino do cachorro e do cavalo (0 a 255; o do cachorro sobe na noite depois de brincar de bola ou de te seguir um tempo, o do cavalo depois de montar nele) e se hoje já conta, e se foi escovado e se você falou com ele hoje."),
@@ -715,8 +725,9 @@ TEXT = {
         'pileamount': ('Elegir cuántos de la pila', "Elige cuántos objetos de una pila mover, en vez de la pila entera: en el armario, la nevera, la caja de envío y la ventana de la mochila (Triángulo).\nCómo: coge la pila con X, lleva el cursor a donde va y pulsa X otra vez. Aparece un número:\n  Arriba / Abajo: 1 más / 1 menos\n  Derecha / Izquierda: 10 más / 10 menos\n  X: mueve esa cantidad\n  Círculo: cancela (la pila sigue cogida)\nEl sitio de destino muestra cuántos tendrá; la pila muestra cuántos quedan. Empieza en el máximo: X dos veces sigue llevando todo. El baúl de herramientas no tiene pilas. Necesita \"Objetos apilados en la mochila\"."),
         'spritehire': ('Contratar a los duendes con el Chef', 'El Chef pregunta cuántos de los duendes libres van y '
                        'por cuánto tiempo: 1 semana (200G cada uno) o 30 días (450G cada uno). Habla con un duende contratado '
-                       'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con las habilidades al máximo.'),
+                       'para ver cuántos hay en cada trabajo y elegir, con izquierda o derecha, qué hacer (un trabajo, renovar por 1 semana o 30 días, o despedir) y cuántos de ellos (p. ej.: 3 regando, 2 cosechando, 2 con los animales). También trabajan en primavera, más rápido (mira la velocidad) y con la habilidad que elijas (mira la habilidad).'),
         'spritespeed': ('Velocidad de los duendes', 'Cuántas veces más rápido caminan y trabajan los duendes contratados: 1 = el ritmo del juego, 3 = lo normal de esta opción, hasta 6.'),
+        'spriteskill': ('Habilidad de los duendes', 'Lo buenos que son los duendes contratados en su trabajo: cuántos cultivos cosechan o riegan y cuántos animales cuidan al día, y desde 200 caminan más rápido. 1 = como en el juego (sube un poco cada día trabajado), 2 = desde 64, 3 = desde 128, 4 = desde 200, 5 = el máximo (255). Nunca baja la habilidad que ya tienen.'),
         'sturdygreenhouse': ('Invernadero resistente', 'Los tifones y las ventiscas ya no rompen el invernadero. Con el orden de ampliaciones activo, Gotz lo construye: 10000G y 700 de madera.'),
         'biggreenhouse': ('Invernadero más grande', 'El invernadero tiene 12 filas más de fondo: 7 x 19 parcelas en vez de 7 x 7. Con el orden de ampliaciones activo, Gotz lo amplía después del resistente: 30000G y 500 de madera. Después también puede ensancharlo hacia un lado (133 parcelas más): 80000G y 900 de madera.'),
         'buildorder': ('Elegir el orden de las ampliaciones', 'Gotz pregunta qué ampliación construir (gallinero, cocina, establo, casa más grande, invernadero) en vez del orden fijo; cada una con su precio y su madera.'),
@@ -742,6 +753,8 @@ TEXT = {
         'eggmarks': ('Calidad en el icono del huevo', 'Una marca pequeña en el icono del huevo en la mochila, la nevera y el armario muestra su calidad: N normal (gris), B buena (azul), E excelente (dorada). Sin ella los tres huevos se ven iguales.'),
         'mailmark': ('Carta sobre el buzón', 'Cuando llega una carta al buzón de tu granja, aparece un sobre pequeño encima. Se va al leer la carta.'),
         'tvmark': ('Aviso en la tele los sábados', 'Los sábados, el día de la Teletienda (utensilios de cocina), aparece una tele pequeña encima de la tele de tu casa. Se va al ver la oferta del día, o cuando ya tienes todo lo que vende.'),
+        'clockspeed': ('Velocidad del reloj (%)', 'Qué tan rápido pasa el tiempo, en porcentaje del original: 100 = original, 70 = el día dura unas 1,4 veces más, 50 = el doble. Solo el reloj va más lento: la gente, los animales y tú caminan como antes.'),
+        'clockminutes': ('Reloj minuto a minuto', 'El reloj muestra cada minuto (6:01, 6:02...) en vez de saltar de 10 en 10. El juego ya cuenta todos los minutos, solo el reloj los ocultaba.'),
         'clock24': ('Reloj de 24 horas', 'El reloj muestra la hora en formato de 24 horas, como 14:30 en vez de PM 2:30. La versión en japonés ya es así.'),
         'friendpage': ('Página de amistades del pueblo', 'Una página más en el menú START (Izquierda / Derecha): las 32 personas del pueblo con sus corazones (las chicas en el color de su corazón), y un globo / un regalo junto a quien hablaste / diste un regalo hoy; Arriba / Abajo eligen una para ver su retrato (el redibujado, con Retratos redibujados), una marca si ya hablaste con ella y le diste un regalo hoy, y sus puntos (el amor de las chicas, la amistad de los demás: 25 por corazón).'),
         'petstats': ('Página de los animales', "Una página más en el menú START (Izquierda / Derecha), después de la de amistades: el perro, el caballo, las vacas, las ovejas y las gallinas con sus corazones y sus puntos (0 a 255). En el elegido: el entreno del perro y del caballo (0 a 255; el del perro sube la noche después de jugar a la pelota o de seguirte un rato, el del caballo después de montarlo) y si hoy ya cuenta, y si se cepilló y se habló con él hoy."),
