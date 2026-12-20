@@ -243,6 +243,7 @@ static void parse_script(const char *s) {
             g_cfg.shipopen = 0;                 /* nor shipopen= */
             g_cfg.pileamount = 0;               /* nor pileamount= */
             g_cfg.festivalwool = 0;             /* nor festivalwool= */
+            g_cfg.shopcount = 0;                /* nor shopcount= */
             g_cfg.bigfridge = 0;                /* nor bigfridge= */
             g_cfg.clockspeed = 100;             /* clockspeed= only when not 100 */
             g_jukebox = 0;                      /* nor jukebox= */
@@ -279,6 +280,7 @@ static void parse_script(const char *s) {
         if (!strncmp(tok, "birthdays=", 10)) { g_cfg.birthdays = atoi(tok + 10); continue; }
         if (!strncmp(tok, "staminabar=", 11)) { g_cfg.staminabar = atoi(tok + 11); continue; }
         if (!strncmp(tok, "bulkfood=", 9)) { g_cfg.bulkfood = atoi(tok + 9); continue; }
+        if (!strncmp(tok, "shopcount=", 10)) { g_cfg.shopcount = atoi(tok + 10); continue; }
         if (!strncmp(tok, "spritehire=", 11)) { g_cfg.spritehire = atoi(tok + 11); continue; }
         if (!strncmp(tok, "clockspeed=", 11)) { g_cfg.clockspeed = atoi(tok + 11); continue; }
         if (!strncmp(tok, "spritespeed=", 12)) { g_cfg.spritespeed = atoi(tok + 12); continue; }
@@ -697,6 +699,7 @@ int platform_init(void) {
             if (g_cfg.friendpage) fprintf(rec_file, "friendpage=%d\n", g_cfg.friendpage);
             if (g_cfg.birthdays) fprintf(rec_file, "birthdays=%d\n", g_cfg.birthdays);
             if (g_cfg.bulkfood) fprintf(rec_file, "bulkfood=%d\n", g_cfg.bulkfood);
+            if (g_cfg.shopcount) fprintf(rec_file, "shopcount=%d\n", g_cfg.shopcount);
             if (g_cfg.spritehire) fprintf(rec_file, "spritehire=%d\n", g_cfg.spritehire);
             if (g_cfg.spritehire && g_cfg.spritespeed != 3) fprintf(rec_file, "spritespeed=%d\n", g_cfg.spritespeed);
             if (g_cfg.clockspeed != 100) fprintf(rec_file, "clockspeed=%d\n", g_cfg.clockspeed);
