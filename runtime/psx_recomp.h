@@ -309,6 +309,7 @@ void bell_through(CPU *c);
 #define BELL_WALKERS 20
 void animal_marks(CPU *c);                       /* marks.c: the cares left over the animals */
 void horse_talked(CPU *c);                       /* marks.c: the day the horse was talked to */
+int horse_talked_today(void);
 void mail_mark(CPU *c);                          /* marks.c: an envelope over the mailbox */
 void egg_mark_menu(CPU *c);                      /* marks.c: the egg's quality on its picture (eggmarks) */
 void egg_mark_window(CPU *c);
@@ -334,6 +335,8 @@ uint32_t bulk_food_pay(CPU *c, uint32_t minus_price);
 uint32_t greenhouse_storm(uint32_t breaks);
 uint32_t wild_dog_mark(uint32_t mark);
 int wild_dog_skip(CPU *c);
+void dog_whistled(CPU *c);                       /* dog.c: the dog follows (dogfollow) */
+void dog_follow_tick(CPU *c);
 void horse_area_start(CPU *c);                   /* horse.c: the horse goes to town (horsetown) */
 uint32_t horse_area_kind(uint32_t kind);
 uint32_t horse_pictures_kind(uint32_t kind);

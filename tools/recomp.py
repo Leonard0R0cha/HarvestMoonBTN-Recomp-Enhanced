@@ -793,6 +793,10 @@ MODULE_SITE_HOOKS['GF_FARM'].update({a: 'mail_mark(c);' for a in (0x800CA4CC, 0x
 # of the branch after the rand(10) of 800CFA48) and the dog itself (object 347, 800CE744)
 MODULE_SITE_HOOKS['GF_FARM'][0x800CFAAC] = 'R[3] = wild_dog_mark(R[3]);'
 MODULE_ENTRY_HOOKS['GF_FARM'][0x800CE744] = 'if (wild_dog_skip(c)) return;'
+# The dog follows you (dogfollow, runtime/dog.c): the whistle handed over (entry of 800D2764, a0 1 the
+# dog's) and each frame of the farm's areas (entry of 800D2710)
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2764] = 'dog_whistled(c);'
+MODULE_ENTRY_HOOKS['GF_FARM'][0x800D2710] = 'dog_follow_tick(c);'
 # The horse goes to town (horsetown, runtime/horse.c; site hooks run after their instruction): the
 # area's start of the horse (entry of 8010B67C, its area kind loaded at 8010B6B4), his pictures'
 # (800BD238, the kind loaded at 800BD264; outside the farm moved to free VRAM at its end, 800BD338), riding out of an area (the way's +2 loaded at
