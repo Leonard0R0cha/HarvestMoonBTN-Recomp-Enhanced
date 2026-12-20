@@ -319,6 +319,8 @@ typedef struct {
     int  bellherd;              /* the bell leads the barn's animals out, the farm's in (bell.c) */
     int  animalmarks;           /* icons over the animals for the cares left today (marks.c) */
     int  clock24;               /* the clock in 24 hours, without AM / PM (japanese.c) */
+    int  clockspeed;            /* the time's pace in percent, 100 = the game's (fixes.c) */
+    int  clockminutes;          /* the clock shows every minute, not only the tens (fixes.c) */
     int  nowilddog;             /* the stray dog never comes to the farm at night (fixes.c) */
     int  dogfollow;             /* three dog whistles make the dog follow the player (dog.c) */
     int  petstats;              /* the animals' page in the START menu (friends.c) */
